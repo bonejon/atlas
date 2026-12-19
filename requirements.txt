@@ -1,0 +1,29 @@
+openai>=1.30
+anthropic>=0.40
+psutil
+# QR codes for pairing your phone
+qrcode
+# native window for the GUI (optional: falls back to your browser)
+pywebview
+# voice output: Apple voices are used by default on a Mac (nothing to install).
+# optional open-source AI voice (Python 3.10–3.13):
+# kokoro-onnx
+# better-quality resampling (optional)
+# scipy
+# fallback voices on Windows/Linux
+pyttsx3
+# voice input (only needed for --voice)
+faster-whisper
+sounddevice
+numpy
+# recognise your voice and ignore other people, TV and videos (Voice panel → My voice)
+sherpa-onnx
+# notifications on your phone (iPhone and Android) while Atlas is in the background
+pywebpush
+# Mac notifications with Atlas's own name and icon (without it they still work, via an older route)
+pyobjc-framework-UserNotifications; sys_platform == "darwin"
+# optional: let the assistant read PDFs and Word files
+# pypdf
+# python-docx
+# optional: lets the Tester/Developer agents run Python tests with pytest
+# pytest

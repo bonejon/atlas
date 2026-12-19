@@ -1,0 +1,36 @@
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.Python
+*.egg-info/
+dist/
+build/
+.eggs/
+*.egg
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# macOS
+.DS_Store
+*.app/
+
+# User data (stays local, never committed)
+~/.jarvis/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Credentials
+.env
+*.key
+credentials.json
+
+# Logs
+*.log
