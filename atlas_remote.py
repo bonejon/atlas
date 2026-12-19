@@ -24,7 +24,7 @@ import socket
 import subprocess
 from pathlib import Path
 
-DATA_DIR = Path(os.getenv("JARVIS_HOME", Path.home() / ".jarvis"))
+DATA_DIR = Path(os.getenv("ATLAS_HOME", Path.home() / ".atlas"))
 KEY_FILE = DATA_DIR / "remote_key"
 COOKIE = "atlas_key"
 FORWARD_HEADERS = ("X-Forwarded-For", "X-Forwarded-Proto", "X-Forwarded-Host", "Forwarded",

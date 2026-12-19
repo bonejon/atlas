@@ -15,8 +15,8 @@ What's notified (each can be switched off in Settings → Notifications):
   reminders  – reminders and timers
   downloads  – a model download finished or failed
 
-Settings live with the other settings (~/.jarvis/settings.json, key "notify").
-Push keys and phone subscriptions: ~/.jarvis/push.json (private, mode 0600).
+Settings live with the other settings (~/.atlas/settings.json, key "notify").
+Push keys and phone subscriptions: ~/.atlas/push.json (private, mode 0600).
 """
 
 from __future__ import annotations
@@ -34,7 +34,7 @@ import atlas_audio
 
 KINDS = ("replies", "agents", "reminders", "downloads")
 DEFAULTS = {"on": True, "sound": True, "phones": True, **{k: True for k in KINDS}}
-PUSH_FILE = Path(os.environ.get("JARVIS_HOME", Path.home() / ".jarvis")) / "push.json"
+PUSH_FILE = Path(os.environ.get("ATLAS_HOME", Path.home() / ".atlas")) / "push.json"
 CONTACT = "mailto:atlas-assistant@users.noreply.github.com"   # push services require a contact (Apple
 # rejects "localhost" ones); nobody is ever emailed
 PHONE_SEEN_SECS = 75                 # a visible phone checks in every 30s; after this it counts as away

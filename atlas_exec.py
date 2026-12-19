@@ -18,7 +18,7 @@ import sys
 
 import atlas_files
 
-TIMEOUT = int(os.getenv("JARVIS_TEST_TIMEOUT", "300"))
+TIMEOUT = int(os.getenv("ATLAS_TEST_TIMEOUT", "300"))
 ALLOWED = [
     ["pytest"], ["python", "-m", "pytest"], ["python", "-m", "unittest"],
     ["npm", "test"], ["npm", "run", "test"], ["npx", "jest"], ["npx", "vitest", "run"],

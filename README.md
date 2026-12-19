@@ -12,15 +12,15 @@ Everything runs on your machine: the LLM (Ollama), speech-to-text (Whisper) and 
 3. If you have more than one model installed, choose which one Atlas uses:
    ```bash
    # macOS/Linux
-   export JARVIS_MODEL=qwen3:8b
+   export ATLAS_MODEL=qwen3:8b
    # Windows (PowerShell)
-   $env:JARVIS_MODEL="qwen3:8b"
+   $env:ATLAS_MODEL="qwen3:8b"
    ```
    If you don't set it, Atlas uses the first model Ollama lists.
 
 ## 2. Install
 ```bash
-cd jarvis
+cd atlas
 python -m venv .venv
 # macOS/Linux:  source .venv/bin/activate
 # Windows:      .venv\Scripts\activate
@@ -30,16 +30,16 @@ Linux voice output also needs `sudo apt install espeak-ng`. On macOS, allow micr
 
 ## 3. Run
 ```bash
-python jarvis.py --gui      # the graphical interface (recommended)
-python jarvis.py            # chat by typing in the terminal
-python jarvis.py --speak    # type, Atlas talks back
-python jarvis.py --voice    # hands-free in the terminal: "Atlas, what time is it?"
+python atlas.py --gui      # the graphical interface (recommended)
+python atlas.py            # chat by typing in the terminal
+python atlas.py --speak    # type, Atlas talks back
+python atlas.py --voice    # hands-free in the terminal: "Atlas, what time is it?"
 ```
 In terminal voice mode, after Atlas answers you can ask a follow-up within about 8 seconds without saying "Atlas" again.
 
 ### The interface
 - **Talk** (or Space, or clicking the orb): Atlas listens for one request. No wake word is needed.
-- **Hands-free** (on automatically at start): Atlas keeps listening. Start with his name ("Atlas, …" or "…, Atlas?"). Once you're talking, you don't need the name: just reply. After **30 seconds of quiet** he waits for his name again (change this with `JARVIS_CONVERSATION_TIMEOUT`).
+- **Hands-free** (on automatically at start): Atlas keeps listening. Start with his name ("Atlas, …" or "…, Atlas?"). Once you're talking, you don't need the name: just reply. After **30 seconds of quiet** he waits for his name again (change this with `ATLAS_CONVERSATION_TIMEOUT`).
 - Speech without the name appears faintly under the orb with a **Send** button, in case it was meant for Atlas.
 - **Hands-free wake word: on/off** (under the buttons): switch it off and Atlas responds to everything he hears.
 - Atlas copes with common mishearings of his name (e.g. "at last", "Atlus").
@@ -56,7 +56,7 @@ python make_app.py
 ```
 This creates `~/Applications/Atlas.app` with its own name and icon. Open it from Spotlight (⌘ Space → "Atlas"), then right-click its Dock icon → Options → **Keep in Dock**. No Terminal needed.
 - macOS asks once for microphone access, and again the first time Atlas opens Documents, Desktop or Downloads.
-- What used to appear in Terminal is now in `~/.jarvis/atlas.log`.
+- What used to appear in Terminal is now in `~/.atlas/atlas.log`.
 - Run `python make_app.py` again if you rename the assistant, move this folder or recreate `.venv`.
 - Environment variables you `export` in Terminal don't reach the app. Use the in-app settings panels instead.
 
@@ -68,16 +68,16 @@ Open **Settings → Personality** to set:
 - **Humour** (none, a little, plenty) and **reply length** (short, normal, detailed).
 - **Anything else**: your own instructions in plain English, e.g. "I live in London, use metric units".
 
-This is saved in `~/.jarvis/profile.json` and applies from the next reply. Tip: start a **New** conversation after changing it, because old replies in the current chat can nudge the model back to its old habits.
+This is saved in `~/.atlas/profile.json` and applies from the next reply. Tip: start a **New** conversation after changing it, because old replies in the current chat can nudge the model back to its old habits.
 
 ## Voice
-Open **Settings → Voice** to choose how Atlas sounds. Press ▶ to hear a sample, select a voice, then click **Use this voice**. The choice is saved in `~/.jarvis/settings.json`.
+Open **Settings → Voice** to choose how Atlas sounds. Press ▶ to hear a sample, select a voice, then click **Use this voice**. The choice is saved in `~/.atlas/settings.json`.
 
 - **Apple voices** (the default). Atlas picks the best British voice installed. For Siri-like quality, download a free **Premium** voice: System Settings → Accessibility → Spoken Content → System voice → Manage Voices… → English. **Jamie** and **Serena** are British. Then click **Refresh list**.
 - **Kokoro**: an open-source AI voice (`pip install kokoro-onnx`, Python 3.10–3.13). British options include George, Fable, Lewis and Emma. Heart (American) sounds the most natural.
 - **Speed**: the slider in the same panel.
 
-**No pops:** Atlas keeps one speaker stream and one microphone stream open at your Mac's native sample rate, instead of reopening them for every sentence. If you ever hear clicks anyway, set `JARVIS_SAY_DIRECT=1` so macOS plays Apple voices itself.
+**No pops:** Atlas keeps one speaker stream and one microphone stream open at your Mac's native sample rate, instead of reopening them for every sentence. If you ever hear clicks anyway, set `ATLAS_SAY_DIRECT=1` so macOS plays Apple voices itself.
 
 ## Settings
 
@@ -142,7 +142,7 @@ videos on your phone, even its own voice coming back through the speakers.
 
 Speech that doesn't match is dropped before it's transcribed, and a small note shows
 under the orb. Atlas keeps refining the voiceprint from clear, confident matches
-(switch this off in the panel). Everything stays on the Mac in `~/.jarvis/voiceid`.
+(switch this off in the panel). Everything stays on the Mac in `~/.atlas/voiceid`.
 Things typed or sent from your paired phone aren't checked.
 
 Limits: a recording of *your own* voice (a video of you) will still match; a heavy
@@ -181,13 +181,13 @@ Run the **whole team** on a feature with "Atlas, get the team to add CSV export 
 - When a task finishes, Atlas tells you out loud, and you can ask him about the result ("what did the Analyst find?").
 - Your conversation comes first: agents pause between steps while Atlas is answering you.
 - **Pause and resume.** Pause any task (or **Pause all**) from the mission board, its work log, or by asking "Atlas, pause the team". It stops after its current action, keeping its plan, notes and progress. **Resume** carries on from exactly where it got to. A paused stage in a team run holds up the rest of the team until it resumes.
-- **Survives restarts.** Each task's progress is saved after every action. If Atlas is closed or crashes mid-task, the task is marked *interrupted*; resume it to carry on. Tasks are saved in `~/.jarvis/tasks` (kept for 90 days) and agents in `~/.jarvis/agents`.
-- One task runs at a time by default. Set `JARVIS_AGENT_CONCURRENCY=2` to run two at once, which is slower for each.
-- **Context length** (how much text the model can handle at once) is raised automatically. On start, Atlas makes a copy of your model's settings with a bigger context, e.g. `atlas-qwen3-8b:ctx32k`. It shares the same model files, so it uses no extra disk space. The size follows your Mac's memory: 32k tokens with 32 GB or more, 16k with 16 GB or more, otherwise 8k. Set `JARVIS_CONTEXT=16384` to choose it yourself, or `0` to leave Ollama's default. To remove the copy: `ollama rm atlas-qwen3-8b:ctx32k`.
+- **Survives restarts.** Each task's progress is saved after every action. If Atlas is closed or crashes mid-task, the task is marked *interrupted*; resume it to carry on. Tasks are saved in `~/.atlas/tasks` (kept for 90 days) and agents in `~/.atlas/agents`.
+- One task runs at a time by default. Set `ATLAS_AGENT_CONCURRENCY=2` to run two at once, which is slower for each.
+- **Context length** (how much text the model can handle at once) is raised automatically. On start, Atlas makes a copy of your model's settings with a bigger context, e.g. `atlas-qwen3-8b:ctx32k`. It shares the same model files, so it uses no extra disk space. The size follows your Mac's memory: 32k tokens with 32 GB or more, 16k with 16 GB or more, otherwise 8k. Set `ATLAS_CONTEXT=16384` to choose it yourself, or `0` to leave Ollama's default. To remove the copy: `ollama rm atlas-qwen3-8b:ctx32k`.
 - **Small pieces, automatically.** Agents work in small chunks, so they cope with small models and limited context:
   - **Break tasks into small steps** (on by default, per agent): the agent first plans 2–6 steps, then does each in a fresh, short conversation, carrying forward only the plan, its notes and each step's result.
   - **write_document**: for anything longer than a page, the agent gives an outline and key facts, and Atlas writes the document one section at a time, adding each to the file. No single reply has to hold the whole document.
-  - If a reply still gets cut off, the agent is asked for something shorter. Every task ends with a report. The per-reply limit is `JARVIS_AGENT_MAX_TOKENS` (default 8192).
+  - If a reply still gets cut off, the agent is asked for something shorter. Every task ends with a report. The per-reply limit is `ATLAS_AGENT_MAX_TOKENS` (default 8192).
 
 ## Use it from your phone
 Your Mac does all the work; your phone shows the same app. Open **Settings → Phone** on the Mac.
@@ -205,7 +205,7 @@ On the phone:
 - **Talk** records with the phone's microphone; tap again to send. The Mac transcribes it, and the reply is spoken **on the phone** in its own voice, not on the Mac. **Voice** turns phone speech on or off.
 - Everything else works too: history, agents, personality, folders. Picking folders with Browse… and the Phone panel itself are Mac-only.
 
-Security: phones must be paired with the secret key in the QR code (kept in `~/.jarvis/remote_key`). Without it they see a "Not paired" page. **Unpair all phones** creates a new key. Your Mac must be awake with Atlas running.
+Security: phones must be paired with the secret key in the QR code (kept in `~/.atlas/remote_key`). Without it they see a "Not paired" page. **Unpair all phones** creates a new key. Your Mac must be awake with Atlas running.
 
 
 ### Put it on your phone's home screen
@@ -233,10 +233,10 @@ Atlas tells you when something happens while you aren't looking at it. Choose wh
 3. **iPhone (iOS 16.4 or later):** add Atlas to the Home Screen and open it from there. **Android:** Chrome is fine, in a tab or installed.
 4. Settings → Notifications → turn on **Notify this phone** and allow notifications when asked. **Send a test** to check, then switch to another app before it arrives.
 
-Phones only get alerts when you're away from the Mac and Atlas isn't open on the phone. A reply goes only to the phone that asked. The Mac must be awake with Atlas running and online. **Unpair all phones** also stops their notifications. Push keys are kept in `~/.jarvis/push.json`.
+Phones only get alerts when you're away from the Mac and Atlas isn't open on the phone. A reply goes only to the phone that asked. The Mac must be awake with Atlas running and online. **Unpair all phones** also stops their notifications. Push keys are kept in `~/.atlas/push.json`.
 
 ## Conversation history
-Every conversation is saved as a file in `~/.jarvis/history`, one `.jsonl` file per conversation (plain text you can open in any editor). Conversations not used for **90 days** are deleted automatically. Change this with `JARVIS_HISTORY_DAYS`.
+Every conversation is saved as a file in `~/.atlas/history`, one `.jsonl` file per conversation (plain text you can open in any editor). Conversations not used for **90 days** are deleted automatically. Change this with `ATLAS_HISTORY_DAYS`.
 
 - **History** (top right): browse past conversations by day, search them, click one to reopen it and carry on, or delete one with ×.
 - **New** (above the chat): starts a fresh conversation. The old one stays in History.
@@ -247,36 +247,36 @@ Every conversation is saved as a file in `~/.jarvis/history`, one `.jsonl` file 
 Atlas can only use folders you share with it. Open **Settings → Folders**, then **Browse…** to pick a folder. Set each one to **Read** (list, search, read, open) or **Read & write** (also create, edit, move and rename), then click **Save**. Changes take effect on the next request.
 
 - Nothing outside shared folders can be reached, including through shortcut links or `../` paths.
-- Atlas can't delete files. If it overwrites a file, the old version is saved in `~/.jarvis/backups` first.
+- Atlas can't delete files. If it overwrites a file, the old version is saved in `~/.atlas/backups` first.
 - It can read plain text, code and Markdown files. For PDFs run `pip install pypdf`, and for Word files `pip install python-docx`.
-- The list is stored in `~/.jarvis/folders.json` if you'd rather edit it by hand.
+- The list is stored in `~/.atlas/folders.json` if you'd rather edit it by hand.
 - **macOS permission:** the first time Atlas opens Documents, Desktop or Downloads, macOS asks whether Terminal (or Python) may access it. Click Allow. If you missed that prompt, go to System Settings → Privacy & Security → Files and Folders.
 - Small models only see part of a long file at a time. Atlas reads big files in sections, about 8,000 characters each.
 
 ## What it can do
 Read, search and write files in folders you share, tell you the date and time, open apps and websites, search the web, remember facts about you ("remember my favourite team is Arsenal"), take and read notes, report CPU, RAM and battery, and set timers.
-Memory and notes are saved in `~/.jarvis/`.
+Memory and notes are saved in `~/.atlas/`.
 
 ## Settings (environment variables)
 | Variable | Default | Purpose |
 |---|---|---|
-| `JARVIS_MODEL` | first installed model | Ollama model name, e.g. `qwen3:8b` |
-| `JARVIS_WAKE_WORD` | the assistant's name (set in Personality) | wake word |
-| `JARVIS_WHISPER` | `base.en` | `tiny.en` is faster, `small.en` is more accurate |
-| `JARVIS_WHISPER_DEVICE` | `auto` | `auto` tries the Apple GPU (`mps`) first, then CPU. Set `cpu` to force CPU |
-| `JARVIS_TTS` | `say` on Mac | `say` (Apple voices), `kokoro` or `pyttsx3`. Settings → Voice overrides this |
-| `JARVIS_KOKORO_VOICE` | `bm_george` | Kokoro voice (see Voice above) |
-| `JARVIS_VOICE_SPEED` | `1.0` | speaking speed |
-| `JARVIS_VOICE` | `auto` | Apple voice name, e.g. `Jamie`. Premium/Enhanced versions are used if installed |
-| `JARVIS_MIC_THRESHOLD` | auto | raise it (e.g. `0.03`) if background noise triggers Atlas |
-| `JARVIS_THINK` | `0` | `1` lets reasoning models think before answering (smarter, much slower) |
-| `JARVIS_KEEP_ALIVE` | `1h` | how long Ollama keeps the model loaded |
-| `JARVIS_SILENCE` | `0.6` | seconds of silence that end your sentence |
-| `JARVIS_CONVERSATION_TIMEOUT` | `30` | seconds of quiet before the wake word is needed again |
-| `JARVIS_CONTEXT` | `auto` | context length in tokens (`auto` = by memory, `0` = Ollama's default) |
-| `JARVIS_AGENT_CONCURRENCY` | `1` | background tasks that run at the same time |
-| `JARVIS_HISTORY_DAYS` | `90` | how long conversations are kept |
-| `JARVIS_BASE_URL` | `http://localhost:11434/v1` | point at another machine, or at LM Studio (`http://localhost:1234/v1`) |
+| `ATLAS_MODEL` | first installed model | Ollama model name, e.g. `qwen3:8b` |
+| `ATLAS_WAKE_WORD` | the assistant's name (set in Personality) | wake word |
+| `ATLAS_WHISPER` | `base.en` | `tiny.en` is faster, `small.en` is more accurate |
+| `ATLAS_WHISPER_DEVICE` | `auto` | `auto` tries the Apple GPU (`mps`) first, then CPU. Set `cpu` to force CPU |
+| `ATLAS_TTS` | `say` on Mac | `say` (Apple voices), `kokoro` or `pyttsx3`. Settings → Voice overrides this |
+| `ATLAS_KOKORO_VOICE` | `bm_george` | Kokoro voice (see Voice above) |
+| `ATLAS_VOICE_SPEED` | `1.0` | speaking speed |
+| `ATLAS_VOICE` | `auto` | Apple voice name, e.g. `Jamie`. Premium/Enhanced versions are used if installed |
+| `ATLAS_MIC_THRESHOLD` | auto | raise it (e.g. `0.03`) if background noise triggers Atlas |
+| `ATLAS_THINK` | `0` | `1` lets reasoning models think before answering (smarter, much slower) |
+| `ATLAS_KEEP_ALIVE` | `1h` | how long Ollama keeps the model loaded |
+| `ATLAS_SILENCE` | `0.6` | seconds of silence that end your sentence |
+| `ATLAS_CONVERSATION_TIMEOUT` | `30` | seconds of quiet before the wake word is needed again |
+| `ATLAS_CONTEXT` | `auto` | context length in tokens (`auto` = by memory, `0` = Ollama's default) |
+| `ATLAS_AGENT_CONCURRENCY` | `1` | background tasks that run at the same time |
+| `ATLAS_HISTORY_DAYS` | `90` | how long conversations are kept |
+| `ATLAS_BASE_URL` | `http://localhost:11434/v1` | point at another machine, or at LM Studio (`http://localhost:1234/v1`) |
 
 ## Add your own skills
 Write a Python function, add it to `TOOLS_IMPL`, and describe it in `TOOLS_SCHEMA`. The model will start calling it.

@@ -1,7 +1,7 @@
 """Atlas – recognise the owner's voice (speaker verification), on-device.
 
 You read a few sentences once; Atlas keeps a 'voiceprint' (an average speaker
-embedding) in ~/.jarvis/voiceid. After that each thing the mic hears is scored
+embedding) in ~/.atlas/voiceid. After that each thing the mic hears is scored
 against it, and speech that isn't yours (other people, TV, phone videos, Atlas's
 own voice) is ignored before it's even transcribed.
 

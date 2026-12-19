@@ -2,7 +2,7 @@
 """
 Graphical interface for the assistant.
 
-    python gui.py          (or  python jarvis.py --gui)
+    python gui.py          (or  python atlas.py --gui)
 
 Opens a native window if pywebview is installed, otherwise your web browser.
 Everything is served locally on http://127.0.0.1:8765 and never leaves your Mac.
@@ -20,7 +20,16 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import jarvis as core  # noqa: E402
+
+# Migrate data directory from ~/.jarvis to ~/.atlas on first run after rename
+def _migrate_data_dir():
+    import shutil
+    old, new = Path.home() / ".jarvis", Path.home() / ".atlas"
+    if old.exists() and not new.exists():
+        shutil.move(str(old), str(new))
+_migrate_data_dir()
+
+import atlas as core  # noqa: E402
 import atlas_files  # noqa: E402
 import atlas_history  # noqa: E402
 import atlas_wake  # noqa: E402
@@ -35,7 +44,7 @@ import atlas_notify  # noqa: E402
 import subprocess  # noqa: E402
 
 HOST = "127.0.0.1"
-PORT = int(os.getenv("JARVIS_GUI_PORT", "8765"))
+PORT = int(os.getenv("ATLAS_GUI_PORT", "8765"))
 HERE = Path(__file__).resolve().parent
 HTML_FILE = HERE / "gui.html"
 STATIC = {"/mark.svg": (HERE / "atlas_mark.svg", "image/svg+xml"),
@@ -46,10 +55,10 @@ STATIC = {"/mark.svg": (HERE / "atlas_mark.svg", "image/svg+xml"),
           "/icon-512.png": (HERE / "atlas_512.png", "image/png"),
           # shows notifications on a phone while Atlas is in the background
           "/sw.js": (HERE / "atlas_sw.js", "text/javascript; charset=utf-8")}
-AUTO_LISTEN = os.getenv("JARVIS_AUTO_LISTEN", "1") == "1"  # start in hands-free mode
+AUTO_LISTEN = os.getenv("ATLAS_AUTO_LISTEN", "1") == "1"  # start in hands-free mode
 # While you're mid-conversation you don't need the wake word. After this many seconds
 # with no back-and-forth, the assistant waits for its name again.
-CONVO_SECS = int(os.getenv("JARVIS_CONVERSATION_TIMEOUT", "30"))
+CONVO_SECS = int(os.getenv("ATLAS_CONVERSATION_TIMEOUT", "30"))
 
 
 # --------------------------------------------------------------------------- #
@@ -108,7 +117,7 @@ class Hub:
 class App:
     def __init__(self):
         self.hub = Hub()
-        self.brain: "core.Jarvis | None" = None
+        self.brain: "core.Atlas | None" = None
         self.listener: "core.Listener | None" = None
         self.ask_lock = threading.Lock()
         self.mic_lock = threading.Lock()
@@ -221,7 +230,7 @@ class App:
     def boot(self):
         self.hub.emit("status", text="Connecting to Ollama…")
         try:
-            self.brain = core.Jarvis()
+            self.brain = core.Atlas()
         except SystemExit as e:
             self.error = str(e).strip() or "Couldn't start the language model."
             self.hub.emit("error", text=self.error)

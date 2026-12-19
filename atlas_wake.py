@@ -1,8 +1,8 @@
 """
 Wake-word matching that copes with speech-recognition mishearings.
 
-Whisper often writes a name slightly wrong ("Atlas" → "at last", "Atlus";
-"Jarvis" → "Jervis"), so we accept:
+Whisper often writes a name slightly wrong ("Atlas" → "at last", "Atlus"),
+so we accept:
   * the exact name anywhere in the sentence
   * close spellings / known mishearings near the start or end of the sentence
     (where people naturally put a name), so ordinary words mid-sentence
@@ -14,9 +14,8 @@ from difflib import SequenceMatcher
 
 # Known mishearings, keyed by wake word
 VARIANTS = {
-    "atlas": {"atlus", "atless", "atlis", "atlass", "atlast", "atlases", "outlas", "atlis"},
+    "atlas": {"atlus", "atless", "atlis", "atlass", "atlast", "atlases", "outlas", "at last"},
     "nova": {"novah", "novva", "novo", "nover"},
-    "jarvis": {"jervis", "javis", "jarvas", "jarvus", "jarviss"},
     "echo": {"ekko", "eko"},
 }
 FILLERS = {"hey", "hi", "ok", "okay", "oi", "yo", "hello", "right", "so"}

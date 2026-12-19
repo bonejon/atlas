@@ -926,7 +926,7 @@
     </div>
   </div>
   <div class="drawer-foot">
-    <small>Saved in ~/.jarvis/profile.json</small>
+    <small>Saved in ~/.atlas/profile.json</small>
     <div style="display:flex; gap:8px">
       <button class="btn" id="pCancel">Close</button>
       <button class="btn primary" id="pSave">Save</button>
@@ -988,14 +988,14 @@
   </div>
   <div class="mvbody" id="mvBody"></div>
   <div class="drawer-foot">
-    <small>Your voiceprint stays on this Mac (~/.jarvis/voiceid).</small>
+    <small>Your voiceprint stays on this Mac (~/.atlas/voiceid).</small>
     <button class="btn" id="mvClose">Done</button>
   </div>
 </aside>
 <aside id="histDrawer" class="drawer" aria-label="Conversation history">
   <div class="drawer-head">
     <h2>Conversation history</h2>
-    <p id="histSub">Saved on your Mac in ~/.jarvis/history and deleted automatically after 90 days.</p>
+    <p id="histSub">Saved on your Mac in ~/.atlas/history and deleted automatically after 90 days.</p>
   </div>
   <div class="hsearch"><input id="histSearch" placeholder="Search past conversations…"></div>
   <div id="histList"></div>
@@ -2680,7 +2680,7 @@ function renderMyVoice() {
   const b = $("mvBody");
   if (!VID || !VID.available) {
     b.innerHTML = `<p>Voice recognition needs one extra package. In Terminal, run:</p>
-      <pre class="out">cd ~/jarvis && source .venv/bin/activate && pip install sherpa-onnx</pre>
+      <pre class="out">cd ~/atlas && source .venv/bin/activate && pip install sherpa-onnx</pre>
       <p class="muted">Then quit and reopen Atlas.</p>`;
     return;
   }
@@ -2797,7 +2797,7 @@ async function loadHistory() {
   const q = $("histSearch").value.trim();
   const r = await fetch("/api/history?q=" + encodeURIComponent(q));
   const { items, days } = await r.json();
-  $("histSub").textContent = `Saved on your Mac in ~/.jarvis/history and deleted automatically after ${days} days.`;
+  $("histSub").textContent = `Saved on your Mac in ~/.atlas/history and deleted automatically after ${days} days.`;
   const list = $("histList"); list.innerHTML = "";
   if (!items.length) {
     list.innerHTML = `<div class="femp">${q ? "No conversations mention that." : "No saved conversations yet."}</div>`;

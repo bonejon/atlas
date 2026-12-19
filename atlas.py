@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 """
-ATLAS - a local personal assistant powered by Ollama. (Rename with JARVIS_NAME.)
+ATLAS - a local personal assistant powered by Ollama. (Rename with ATLAS_NAME.)
 
 Talks to Ollama's OpenAI-compatible API (default http://localhost:11434/v1),
 so everything runs on your own machine.
 
 Modes:
-  python jarvis.py --gui      # graphical interface (recommended)
-  python jarvis.py            # type in the terminal, it replies in text (and speaks if --speak)
-  python jarvis.py --speak    # text in, voice out
-  python jarvis.py --voice    # hands-free: say "Atlas, ..." and it answers out loud
+  python atlas.py --gui      # graphical interface (recommended)
+  python atlas.py            # type in the terminal, it replies in text (and speaks if --speak)
+  python atlas.py --speak    # text in, voice out
+  python atlas.py --voice    # hands-free: say "Atlas, ..." and it answers out loud
 """
 
 import argparse
@@ -33,31 +33,39 @@ except ImportError:
 # --------------------------------------------------------------------------- #
 # Config (override with environment variables)
 # --------------------------------------------------------------------------- #
-BASE_URL = os.getenv("JARVIS_BASE_URL", "http://localhost:11434/v1")
-MODEL = os.getenv("JARVIS_MODEL", "")            # blank = first installed model
+BASE_URL = os.getenv("ATLAS_BASE_URL", "http://localhost:11434/v1")
+MODEL = os.getenv("ATLAS_MODEL", "")            # blank = first installed model
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import atlas_profile  # noqa: E402  (personality: ~/.jarvis/profile.json)
+import atlas_profile  # noqa: E402  (personality: ~/.atlas/profile.json)
 import atlas_wake  # noqa: E402
 
 ASSISTANT_NAME = atlas_profile.load_profile()["assistant_name"]
-WAKE_WORD = os.getenv("JARVIS_WAKE_WORD", ASSISTANT_NAME).lower()
+WAKE_WORD = os.getenv("ATLAS_WAKE_WORD", ASSISTANT_NAME).lower()
 
 
 def apply_profile():
     """Pick up a changed profile (e.g. a new assistant name) without restarting."""
     global ASSISTANT_NAME, WAKE_WORD
     ASSISTANT_NAME = atlas_profile.load_profile()["assistant_name"]
-    WAKE_WORD = (os.getenv("JARVIS_WAKE_WORD") or ASSISTANT_NAME).lower()
+    WAKE_WORD = (os.getenv("ATLAS_WAKE_WORD") or ASSISTANT_NAME).lower()
+# Migrate data directory from the old ~/.jarvis location
+def _migrate_data_dir():
+    import shutil
+    old, new = Path.home() / ".jarvis", Path.home() / ".atlas"
+    if old.exists() and not new.exists():
+        shutil.move(str(old), str(new))
+_migrate_data_dir()
+
 # Voice/microphone settings: see atlas_audio.py
-DATA_DIR = Path(os.getenv("JARVIS_HOME", Path.home() / ".jarvis"))
+DATA_DIR = Path(os.getenv("ATLAS_HOME", Path.home() / ".atlas"))
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 MEMORY_FILE = DATA_DIR / "memory.json"
 NOTES_FILE = DATA_DIR / "notes.md"
 MAX_HISTORY = 30  # messages kept in context
-THINK = os.getenv("JARVIS_THINK", "0") == "1"
+THINK = os.getenv("ATLAS_THINK", "0") == "1"
 # Context length (how much text the model can handle at once). Ollama's default is small,
 # which cuts off long agent documents. 'auto' picks by the Mac's memory; 0 = leave Ollama's.
-CONTEXT = os.getenv("JARVIS_CONTEXT", "auto")
+CONTEXT = os.getenv("ATLAS_CONTEXT", "auto")
 VARIANT_PREFIX = "atlas-"    # 0 = no hidden reasoning (much faster)
 
 # The system prompt is built from the personality profile: see atlas_profile.py
@@ -232,7 +240,7 @@ import atlas_audio  # noqa: E402
 TOOLS_IMPL.update(atlas_files.TOOLS_IMPL)
 TOOLS_IMPL.update(atlas_exec.TOOLS_IMPL)  # only agents with the skill are offered it
 TOOLS_SCHEMA += atlas_files.TOOLS_SCHEMA
-TOOLS_SCHEMA.append(atlas_history.TOOL_SCHEMA)  # implemented per-session in Jarvis.__init__
+TOOLS_SCHEMA.append(atlas_history.TOOL_SCHEMA)  # implemented per-session in Atlas.__init__
 TOOLS_SCHEMA += atlas_agents.assistant_tools_schema()  # ditto (background agents)
 
 
@@ -248,10 +256,10 @@ NOTIFY = None  # optional callback(text) for announcements, used by the GUI
 # --------------------------------------------------------------------------- #
 # The brain
 # --------------------------------------------------------------------------- #
-class Jarvis:
+class Atlas:
     def __init__(self):
         # Ollama's address: environment, else Settings → Models, else this Mac
-        base = os.getenv("JARVIS_BASE_URL") or atlas_audio.load_settings().get("ollama_url") or BASE_URL
+        base = os.getenv("ATLAS_BASE_URL") or atlas_audio.load_settings().get("ollama_url") or BASE_URL
         base = atlas_models.normalise_ollama_url(base)
         self.client = OpenAI(base_url=base, api_key="ollama")
         self.is_ollama = True
@@ -262,7 +270,7 @@ class Jarvis:
         self.models.manager = self.ollama
         self.chat_ref = self._initial_chat_ref()
         self.history: list = []
-        self.store = atlas_history.HistoryStore()  # saved conversations (~/.jarvis/history)
+        self.store = atlas_history.HistoryStore()  # saved conversations (~/.atlas/history)
         TOOLS_IMPL["search_history"] = lambda **kw: self.store.search_tool(**kw)
         self.busy = threading.Event()        # set while answering the user
         self.pending_notes: list[str] = []   # agent results to mention in the conversation
@@ -621,7 +629,7 @@ def greeting_text() -> str:
     return f"{atlas_profile.with_name('Good ' + part)}. {ASSISTANT_NAME} online."
 
 
-def respond(jarvis: Jarvis, text: str, stt_secs: float | None = None):
+def respond(atlas: Atlas, text: str, stt_secs: float | None = None):
     t0 = time.time()
     first = []
 
@@ -633,7 +641,7 @@ def respond(jarvis: Jarvis, text: str, stt_secs: float | None = None):
         if SPEAKER:
             SPEAKER.say(sentence)
 
-    reply = jarvis.ask(text, on_sentence, source="voice" if stt_secs is not None else "typed")
+    reply = atlas.ask(text, on_sentence, source="voice" if stt_secs is not None else "typed")
     if not first:  # nothing was streamed (e.g. an error message)
         first.append(time.time() - t0)
         print(f"{ASSISTANT_NAME.upper()}: {reply}", end="")
@@ -645,7 +653,7 @@ def respond(jarvis: Jarvis, text: str, stt_secs: float | None = None):
     print(f"\n  ⏱ {timing}\n")
 
 
-def text_loop(jarvis: Jarvis):
+def text_loop(atlas: Atlas):
     print(f"Type to talk to {ASSISTANT_NAME}. 'exit' to quit.\n")
     while True:
         try:
@@ -655,10 +663,10 @@ def text_loop(jarvis: Jarvis):
         if text.lower() in {"exit", "quit", "bye"}:
             break
         if text:
-            respond(jarvis, text)
+            respond(atlas, text)
 
 
-def voice_loop(jarvis: Jarvis):
+def voice_loop(atlas: Atlas):
     if SPEAKER:
         SPEAKER.wait()  # don't calibrate or listen while the greeting is playing
     listener = Listener()
@@ -673,7 +681,7 @@ def voice_loop(jarvis: Jarvis):
         pass
     while True:
         if SPEAKER:
-            SPEAKER.wait()  # never record while Jarvis is talking
+            SPEAKER.wait()  # never record while Atlas is talking
         audio = listener.record_utterance()
         if voiceid and voiceid.enabled:  # only your voice (set it up in Settings → Recognise my voice)
             v = voiceid.check(audio)
@@ -701,10 +709,10 @@ def voice_loop(jarvis: Jarvis):
                 SPEAKER.wait()
             awake_until = time.time() + 8
             continue
-        respond(jarvis, request, stt_secs)
+        respond(atlas, request, stt_secs)
         if SPEAKER:
             SPEAKER.wait()
-        awake_until = time.time() + 8  # follow-ups for 8s after Jarvis finishes
+        awake_until = time.time() + 8  # follow-ups for 8s after Atlas finishes
 
 
 def main():
@@ -725,15 +733,15 @@ def main():
         except Exception as e:  # noqa: BLE001
             print(f"(Voice output unavailable: {e})")
 
-    jarvis = Jarvis()
-    print(f"{ASSISTANT_NAME} online · model: {jarvis.model}\n")
+    atlas = Atlas()
+    print(f"{ASSISTANT_NAME} online · model: {atlas.model}\n")
     greeting = greeting_text()
     print(greeting + "\n")
     if SPEAKER:
         SPEAKER.say(greeting)
 
     try:
-        voice_loop(jarvis) if args.voice else text_loop(jarvis)
+        voice_loop(atlas) if args.voice else text_loop(atlas)
     except KeyboardInterrupt:
         pass
     print(f"\n{ASSISTANT_NAME} offline.")

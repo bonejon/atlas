@@ -1,5 +1,5 @@
 """
-The assistant's personality profile, saved in ~/.jarvis/profile.json.
+The assistant's personality profile, saved in ~/.atlas/profile.json.
 
 Edit it in the app (Settings → Personality) or by hand. It's turned into the system
 prompt on every request, so changes apply from the next reply.
@@ -11,7 +11,7 @@ import os
 import platform
 from pathlib import Path
 
-DATA_DIR = Path(os.getenv("JARVIS_HOME", Path.home() / ".jarvis"))
+DATA_DIR = Path(os.getenv("ATLAS_HOME", Path.home() / ".atlas"))
 PROFILE_FILE = DATA_DIR / "profile.json"
 
 STYLES = {
@@ -59,8 +59,8 @@ LENGTH = {
 }
 
 DEFAULTS = {
-    "assistant_name": os.getenv("JARVIS_NAME", "Atlas"),
-    "user_name": os.getenv("JARVIS_USER", ""),   # blank = don't use a name or title
+    "assistant_name": os.getenv("ATLAS_NAME", "Atlas"),
+    "user_name": os.getenv("ATLAS_USER", ""),   # blank = don't use a name or title
     "style": "butler",
     "humour": "light",
     "length": "normal",

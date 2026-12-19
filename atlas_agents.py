@@ -1,8 +1,8 @@
 """
 Background agents: long-running tasks done by specialised helpers.
 
-  Agents  ~/.jarvis/agents/<id>.json   name, role, personality, instructions, skills
-  Tasks   ~/.jarvis/tasks/<id>.json    request, status, step-by-step log, result
+  Agents  ~/.atlas/agents/<id>.json   name, role, personality, instructions, skills
+  Tasks   ~/.atlas/tasks/<id>.json    request, status, step-by-step log, result
 
 Each agent only gets the tools its skills allow, and file tools are still limited
 to the folders you've shared (see atlas_files.py). Agents work on their own:
@@ -28,18 +28,18 @@ from pathlib import Path
 
 import atlas_models
 
-DATA_DIR = Path(os.getenv("JARVIS_HOME", Path.home() / ".jarvis"))
+DATA_DIR = Path(os.getenv("ATLAS_HOME", Path.home() / ".atlas"))
 AGENTS_DIR = DATA_DIR / "agents"
 TASKS_DIR = DATA_DIR / "tasks"
 WORKFLOWS_DIR = DATA_DIR / "workflows"
-CONCURRENCY = int(os.getenv("JARVIS_AGENT_CONCURRENCY", "1"))
-TASK_RETENTION_DAYS = int(os.getenv("JARVIS_HISTORY_DAYS", "90"))
+CONCURRENCY = int(os.getenv("ATLAS_AGENT_CONCURRENCY", "1"))
+TASK_RETENTION_DAYS = int(os.getenv("ATLAS_HISTORY_DAYS", "90"))
 KEEP_RECENT_MESSAGES = 12      # full detail kept for the latest steps
 OLD_RESULT_CHARS = 500         # older tool results are cut down to this
 MAX_REVISIONS = 2              # max times a single agent can be asked to revise per run
 # Longest single reply from an agent (tokens). Hidden "thinking" counts towards it, and so
 # does the text of a file it writes in one go, so it needs to be generous.
-MAX_REPLY_TOKENS = int(os.getenv("JARVIS_AGENT_MAX_TOKENS", "8192"))
+MAX_REPLY_TOKENS = int(os.getenv("ATLAS_AGENT_MAX_TOKENS", "8192"))
 CUT_OFF_HINT = ("Your last reply was cut off because it was too long, so nothing was saved. "
                 "For long documents use write_document: give a title and an outline of sections, "
                 "and each section is written separately. Keep each reply short.")

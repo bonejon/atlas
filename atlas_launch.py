@@ -1,6 +1,6 @@
 """
 Started by Atlas.app (see make_app.py). Adds your virtual environment's packages,
-then runs the graphical interface exactly as `python jarvis.py --gui` would.
+then runs the graphical interface exactly as `python atlas.py --gui` would.
 """
 
 import os

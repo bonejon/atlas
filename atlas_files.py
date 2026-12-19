@@ -1,7 +1,7 @@
 """
 File access for the assistant, limited to folders you choose.
 
-Folders and their access level live in ~/.jarvis/folders.json:
+Folders and their access level live in ~/.atlas/folders.json:
 
     {"folders": [
         {"path": "~/Documents/Atlas", "access": "readwrite"},
@@ -12,7 +12,7 @@ Rules:
   * Nothing outside these folders can be read or written (symlinks are resolved first).
   * "read" folders: list, search, read, open.  "readwrite" folders: also create,
     write, append, make folders and move/rename.
-  * Nothing is ever deleted. Overwriting a file first saves a copy in ~/.jarvis/backups.
+  * Nothing is ever deleted. Overwriting a file first saves a copy in ~/.atlas/backups.
 """
 
 import datetime as dt
@@ -24,10 +24,10 @@ import shutil
 import subprocess
 from pathlib import Path
 
-DATA_DIR = Path(os.getenv("JARVIS_HOME", Path.home() / ".jarvis"))
+DATA_DIR = Path(os.getenv("ATLAS_HOME", Path.home() / ".atlas"))
 CONFIG = DATA_DIR / "folders.json"
 BACKUPS = DATA_DIR / "backups"
-MAX_READ_CHARS = int(os.getenv("JARVIS_MAX_READ", "8000"))  # keep small models' context happy
+MAX_READ_CHARS = int(os.getenv("ATLAS_MAX_READ", "8000"))  # keep small models' context happy
 TEXT_EXT_SKIP = {".png", ".jpg", ".jpeg", ".gif", ".heic", ".mp3", ".mp4", ".mov", ".wav",
                  ".zip", ".dmg", ".pkg", ".app", ".exe", ".bin", ".onnx", ".gguf", ".so", ".dylib"}
 
@@ -73,7 +73,7 @@ def describe_access() -> str:
     folders = load_folders()
     if not folders:
         return ("You have no file access yet. If asked to work with files, tell the user to add "
-                "folders in Settings → Folders (or ~/.jarvis/folders.json).")
+                "folders in Settings → Folders (or ~/.atlas/folders.json).")
     parts = [f"{f['path']} ({'read & write' if f['access'] == 'readwrite' else 'read only'})"
              for f in folders]
     return ("You can work with files in these folders only: " + "; ".join(parts) +

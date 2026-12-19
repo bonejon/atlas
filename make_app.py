@@ -12,7 +12,7 @@ Run it with your Atlas environment active:
     python make_app.py
 
 Run it again whenever you rename the assistant or move this folder.
-Logs go to ~/.jarvis/atlas.log (what you used to see in Terminal).
+Logs go to ~/.atlas/atlas.log (what you used to see in Terminal).
 """
 
 import os
@@ -98,9 +98,9 @@ export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
 export ATLAS_SITE_PACKAGES="{sites}"
 export PYTHONHOME="{sys.base_prefix}"
 export PYTHONNOUSERSITE=1
-mkdir -p "$HOME/.jarvis"
+mkdir -p "$HOME/.atlas"
 cd "{HERE}"
-exec "$(dirname "$0")/atlas-python" "{HERE / 'atlas_launch.py'}" >> "$HOME/.jarvis/atlas.log" 2>&1
+exec "$(dirname "$0")/atlas-python" "{HERE / 'atlas_launch.py'}" >> "$HOME/.atlas/atlas.log" 2>&1
 """)
     launcher.chmod(0o755)
 
@@ -159,7 +159,7 @@ def main():
     print(f"• Open it from Spotlight (⌘ Space, type “{name}”) or Launchpad.")
     print("• Keep it in the Dock: while it's open, right-click its Dock icon → Options → Keep in Dock.")
     print(f"• The Dock now says “{name}” with its own icon. macOS will ask once for microphone access.")
-    print("• What used to appear in Terminal is now in ~/.jarvis/atlas.log")
+    print("• What used to appear in Terminal is now in ~/.atlas/atlas.log")
     print("• Quit any copy running from Terminal first, so the two don't clash.")
 
 

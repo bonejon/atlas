@@ -1,7 +1,7 @@
 """
 Conversation history, stored as plain files on disk.
 
-Each conversation is one JSON-Lines file in ~/.jarvis/history/:
+Each conversation is one JSON-Lines file in ~/.atlas/history/:
 
     20261211-113302-a1b2.jsonl
       {"t": "2026-12-11T11:33:02", "role": "user", "content": "what time is it", "source": "voice"}
@@ -9,7 +9,7 @@ Each conversation is one JSON-Lines file in ~/.jarvis/history/:
       {"t": "...", "role": "tool", "tool_call_id": "c1", "name": "get_datetime", "content": "..."}
       {"t": "...", "role": "assistant", "content": "It's 11:33, sir."}
 
-Conversations not touched for JARVIS_HISTORY_DAYS (default 90) are deleted automatically.
+Conversations not touched for ATLAS_HISTORY_DAYS (default 90) are deleted automatically.
 """
 
 import datetime as dt
@@ -20,9 +20,9 @@ import threading
 import time
 from pathlib import Path
 
-DATA_DIR = Path(os.getenv("JARVIS_HOME", Path.home() / ".jarvis"))
+DATA_DIR = Path(os.getenv("ATLAS_HOME", Path.home() / ".atlas"))
 HISTORY_DIR = DATA_DIR / "history"
-RETENTION_DAYS = int(os.getenv("JARVIS_HISTORY_DAYS", "90"))
+RETENTION_DAYS = int(os.getenv("ATLAS_HISTORY_DAYS", "90"))
 API_KEYS = ("role", "content", "tool_calls", "tool_call_id")
 
 

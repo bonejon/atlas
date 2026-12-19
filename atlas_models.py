@@ -17,7 +17,7 @@ A model is written "provider/model", e.g. "gemini/gemini-3.8-flash" or
 
 API keys: environment variables (GEMINI_API_KEY, OPENAI_API_KEY, ANTHROPIC_API_KEY)
 or entered in the window, which stores them in the macOS Keychain (elsewhere: a
-file only you can read, ~/.jarvis/api_keys.json).
+file only you can read, ~/.atlas/api_keys.json).
 """
 from __future__ import annotations
 
@@ -39,7 +39,7 @@ try:
 except ImportError:
     _ant_sdk = None
 
-DATA_DIR = Path(os.getenv("JARVIS_HOME", Path.home() / ".jarvis"))
+DATA_DIR = Path(os.getenv("ATLAS_HOME", Path.home() / ".atlas"))
 KEYS_FILE = DATA_DIR / "api_keys.json"
 KEYCHAIN_SERVICE = "Atlas assistant API key"
 SKIP_SIGNATURE = "skip_thought_signature_validator"   # Google's documented placeholder
@@ -466,7 +466,7 @@ def _ant_auth_ok() -> bool:
 # Native Anthropic SDK bridge (used when ant auth login is active)
 # --------------------------------------------------------------------------- #
 class _NS:
-    """Minimal namespace so Anthropic responses look like OpenAI objects to the rest of Jarvis."""
+    """Minimal namespace so Anthropic responses look like OpenAI objects to the rest of Atlas."""
     __slots__ = ("__dict__",)
     def __init__(self, **kw): self.__dict__.update(kw)
 

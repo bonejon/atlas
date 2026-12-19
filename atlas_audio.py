@@ -16,7 +16,7 @@ Voices:
   kokoro  Open-source neural voice (pip install kokoro-onnx).
   pyttsx3 Windows / Linux system voices.
 
-Choices made in the app's Voices panel are saved to ~/.jarvis/settings.json and
+Choices made in the app's Voices panel are saved to ~/.atlas/settings.json and
 take priority over environment variables.
 """
 
@@ -34,7 +34,7 @@ import wave
 from difflib import SequenceMatcher
 from pathlib import Path
 
-DATA_DIR = Path(os.getenv("JARVIS_HOME", Path.home() / ".jarvis"))
+DATA_DIR = Path(os.getenv("ATLAS_HOME", Path.home() / ".atlas"))
 SETTINGS_FILE = DATA_DIR / "settings.json"
 IS_MAC = platform.system() == "Darwin"
 
@@ -64,16 +64,16 @@ def _cfg(env: str, key: str, default):
     return os.getenv(env) or default
 
 
-TTS_ENGINE = _cfg("JARVIS_TTS", "tts", "say" if IS_MAC else "auto")   # say / kokoro / pyttsx3 / auto
-MAC_VOICE = _cfg("JARVIS_VOICE", "mac_voice", "auto")                 # auto = best British voice installed
-KOKORO_VOICE = _cfg("JARVIS_KOKORO_VOICE", "kokoro_voice", "bm_george")
-VOICE_SPEED = float(_cfg("JARVIS_VOICE_SPEED", "speed", 1.0))
-SAY_DIRECT = os.getenv("JARVIS_SAY_DIRECT", "0") == "1"  # let macOS play `say` itself
+TTS_ENGINE = _cfg("ATLAS_TTS", "tts", "say" if IS_MAC else "auto")   # say / kokoro / pyttsx3 / auto
+MAC_VOICE = _cfg("ATLAS_VOICE", "mac_voice", "auto")                 # auto = best British voice installed
+KOKORO_VOICE = _cfg("ATLAS_KOKORO_VOICE", "kokoro_voice", "bm_george")
+VOICE_SPEED = float(_cfg("ATLAS_VOICE_SPEED", "speed", 1.0))
+SAY_DIRECT = os.getenv("ATLAS_SAY_DIRECT", "0") == "1"  # let macOS play `say` itself
 
-WHISPER_SIZE = os.getenv("JARVIS_WHISPER", "base.en")
-WHISPER_DEVICE = os.getenv("JARVIS_WHISPER_DEVICE", "auto")
-MIC_THRESHOLD = float(os.getenv("JARVIS_MIC_THRESHOLD", "0"))
-SILENCE_SECS = float(os.getenv("JARVIS_SILENCE", "0.6"))
+WHISPER_SIZE = os.getenv("ATLAS_WHISPER", "base.en")
+WHISPER_DEVICE = os.getenv("ATLAS_WHISPER_DEVICE", "auto")
+MIC_THRESHOLD = float(os.getenv("ATLAS_MIC_THRESHOLD", "0"))
+SILENCE_SECS = float(os.getenv("ATLAS_SILENCE", "0.6"))
 
 KOKORO_URL = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/"
 KOKORO_FILES = ("kokoro-v1.0.onnx", "voices-v1.0.bin")
@@ -604,7 +604,7 @@ class Listener:
         noise = float(np.sqrt(np.mean(audio ** 2)))
         threshold = max(0.01, noise * 3.5)
         print(f"  background {noise:.4f} → speech threshold {threshold:.4f}"
-              "  (override with JARVIS_MIC_THRESHOLD)")
+              "  (override with ATLAS_MIC_THRESHOLD)")
         return threshold
 
     def record_utterance(self, silence_secs=SILENCE_SECS, max_secs=15,
