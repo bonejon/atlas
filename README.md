@@ -1,6 +1,6 @@
-# Atlas: a local assistant on Ollama
+# Atlas: a local assistant
 
-Everything runs on your machine: the LLM (Ollama), speech-to-text (Whisper) and text-to-speech (your OS voices).
+Everything runs on your machine: the LLM (via Ollama or cloud APIs), speech-to-text (Whisper) and text-to-speech (your OS voices). The interface is a web app served locally over WebSockets by FastAPI — open it in your browser or in its own native window.
 
 ## 1. Set up Ollama
 1. Install Ollama from https://ollama.com and open it. It runs in the background on `http://localhost:11434`.
@@ -19,23 +19,34 @@ Everything runs on your machine: the LLM (Ollama), speech-to-text (Whisper) and 
    If you don't set it, Atlas uses the first model Ollama lists.
 
 ## 2. Install
+
+**Requires Python 3.12.** Python 3.13+ is not yet supported by all voice dependencies.
+
 ```bash
 cd atlas
-python -m venv .venv
-# macOS/Linux:  source .venv/bin/activate
-# Windows:      .venv\Scripts\activate
+python3.12 -m venv .venv
+source .venv/bin/activate      # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 ```
+
+**macOS voice dependencies** also need `pkg-config` to build (install once):
+```bash
+brew install pkg-config
+```
+
 Linux voice output also needs `sudo apt install espeak-ng`. On macOS, allow microphone access for your terminal.
 
 ## 3. Run
 ```bash
+source .venv/bin/activate
 python atlas.py --gui      # the graphical interface (recommended)
 python atlas.py            # chat by typing in the terminal
 python atlas.py --speak    # type, Atlas talks back
 python atlas.py --voice    # hands-free in the terminal: "Atlas, what time is it?"
 ```
 In terminal voice mode, after Atlas answers you can ask a follow-up within about 8 seconds without saying "Atlas" again.
+
+The interface is served at **http://127.0.0.1:8765** by uvicorn. It opens in its own native window if `pywebview` is installed, otherwise in your browser.
 
 ### The interface
 - **Talk** (or Space, or clicking the orb): Atlas listens for one request. No wake word is needed.
@@ -46,7 +57,6 @@ In terminal voice mode, after Atlas answers you can ask a follow-up within about
 - **Voice**: turns spoken replies on or off.
 - **Stop** (or Esc): stops Atlas talking.
 - The orb is blue when Atlas is ready or listening (it reacts to your voice), amber while thinking and green while speaking.
-- It opens in its own window if `pywebview` is installed, otherwise in your browser at http://127.0.0.1:8765.
 
 ## Make it a proper Mac app (recommended)
 Started from Terminal, Atlas runs inside Python, so the Dock shows "Python". To give it its own app, run once with the environment active:
@@ -81,76 +91,48 @@ Open **Settings → Voice** to choose how Atlas sounds. Press ▶ to hear a samp
 
 ## Settings
 
-The header has three buttons: **Agents**, **History** and **Settings**. Settings has tabs for
-Models, Personality, Voice, Recognise my voice, Folders and Phone. Press Esc to close it.
+The header has three buttons: **Agents**, **History** and **Settings**. Settings has tabs for Models, Personality, Voice, Recognise my voice, Folders and Phone. Press Esc to close it.
 
 ## Choose the model (Ollama, Gemini, OpenAI, Claude)
 
 Open **Settings → Models** (or click the model name under **ATLAS**, top left).
 
 - **Chat**: the model that answers you. Switch at any time; the conversation carries on.
-- **Background agents**: the default for agents and the team. Give any agent its own
-  model in **Agents → Agents → Edit → Model** (e.g. a cheap fast model for the Archivist,
-  a stronger one for the Technical Architect).
-- **Providers and models**: add an API key for Google Gemini, OpenAI or Anthropic Claude
-  (**Get a key ↗** opens the right page). Tick the models you want in the pickers (untick
-  the rest), or add one by its ID if it isn't listed. For Ollama you can also change the
-  address, e.g. to use another computer on your network that runs Ollama. Atlas checks the key works before saving it in
-  your Mac's Keychain. You can also set `GEMINI_API_KEY`, `OPENAI_API_KEY` or
-  `ANTHROPIC_API_KEY` instead.
+- **Background agents**: the default for agents and the team. Give any agent its own model in **Agents → Agents → Edit → Model** (e.g. a cheap fast model for the Archivist, a stronger one for the Technical Architect).
+- **Providers and models**: add an API key for Google Gemini, OpenAI or Anthropic Claude (**Get a key ↗** opens the right page). Tick the models you want in the pickers (untick the rest), or add one by its ID if it isn't listed. For Ollama you can also change the address, e.g. to use another computer on your network that runs Ollama. Atlas checks the key works before saving it in your Mac's Keychain. You can also set `GEMINI_API_KEY`, `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` instead.
+- **Claude via `ant` CLI**: instead of an API key, install the `ant` CLI (`brew install ant`) and sign in once (`ant auth login`). Atlas will use your account automatically.
 
 Good to know:
-- Cloud models receive your messages and whatever their tools read for them (files in
-  shared folders, history searches), and are charged per use by the provider.
-  Ollama keeps everything on the Mac.
+- Cloud models receive your messages and whatever their tools read for them (files in shared folders, history searches), and are charged per use by the provider. Ollama keeps everything on the Mac.
 - Local agents pause while Atlas answers you (they share the Mac); cloud agents don't.
 - Model lists come live from each provider (**Refresh lists** to update).
-- Some of OpenAI's newest models (e.g. gpt-6-astra) can't use tools through the API
-  Atlas uses; Atlas tells you if you pick one. gpt-6-sol and gpt-6-luna work.
 - Ollama doesn't have to be running if you only use cloud models.
 
 ### Local models: download, load and unload
 
 In **Settings → Models → Ollama**:
 
-- **Download a model**: type its name from ollama.com/library (e.g. `qwen2.5-coder:14b`)
-  and click **Download**. Progress shows on the card; when it's done it appears under
-  **Installed**. (Same as `ollama pull` in Terminal.)
-- **Load and unload models automatically** (on by default). Atlas loads a local model
-  when chat or an agent needs it. If it won't fit in the memory you've allowed for
-  models, idle ones are unloaded first, oldest first and the chat model last. Models
-  that sit unused for 10 minutes (adjustable) are unloaded, and the chat model is
-  brought back when there's room. A model that's in the middle of a reply is never
-  unloaded. Models you load yourself outside Atlas (e.g. `ollama run`) are left alone.
-- **Memory for models**: how much of the Mac's memory local models may use together
-  (default: about two thirds).
-- Each installed model shows whether it's loaded and how much memory it's using, with
-  **Load** / **Unload** buttons.
+- **Download a model**: type its name from ollama.com/library (e.g. `qwen2.5-coder:14b`) and click **Download**. Progress shows on the card; when it's done it appears under **Installed**. (Same as `ollama pull` in Terminal.)
+- **Load and unload models automatically** (on by default). Atlas loads a local model when chat or an agent needs it. If it won't fit in the memory you've allowed for models, idle ones are unloaded first, oldest first and the chat model last. Models that sit unused for 10 minutes (adjustable) are unloaded, and the chat model is brought back when there's room. A model that's in the middle of a reply is never unloaded. Models you load yourself outside Atlas (e.g. `ollama run`) are left alone.
+- **Memory for models**: how much of the Mac's memory local models may use together (default: about two thirds).
+- Each installed model shows whether it's loaded and how much memory it's using, with **Load** / **Unload** buttons.
 
 
 ## Recognise my voice
 
-Atlas can learn your voice and ignore everyone else: other people in the room, the TV,
-videos on your phone, even its own voice coming back through the speakers.
+Atlas can learn your voice and ignore everyone else: other people in the room, the TV, videos on your phone, even its own voice coming back through the speakers.
 
 1. Install the extra package once (then restart Atlas):
-   `source .venv/bin/activate && pip install sherpa-onnx`
-2. Open **Settings → Recognise my voice → Start** and read the six sentences aloud
-   (about a minute). The first time, a 26 MB recognition model is downloaded.
-3. Use **Test** to see the match score. Adjust **How strict** if it ignores you
-   (towards Relaxed) or still reacts to others (towards Strict).
+   `pip install sherpa-onnx`
+2. Open **Settings → Recognise my voice → Start** and read the six sentences aloud (about a minute). The first time, a 26 MB recognition model is downloaded.
+3. Use **Test** to see the match score. Adjust **How strict** if it ignores you (towards Relaxed) or still reacts to others (towards Strict).
 
-Speech that doesn't match is dropped before it's transcribed, and a small note shows
-under the orb. Atlas keeps refining the voiceprint from clear, confident matches
-(switch this off in the panel). Everything stays on the Mac in `~/.atlas/voiceid`.
-Things typed or sent from your paired phone aren't checked.
+Speech that doesn't match is dropped before it's transcribed, and a small note shows under the orb. Atlas keeps refining the voiceprint from clear, confident matches (switch this off in the panel). Everything stays on the Mac in `~/.atlas/voiceid`. Things typed or sent from your paired phone aren't checked.
 
-Limits: a recording of *your own* voice (a video of you) will still match; a heavy
-cold or shouting from across the room can lower your score.
+Limits: a recording of *your own* voice (a video of you) will still match; a heavy cold or shouting from across the room can lower your score.
 
 ## Background agents
-Hand long jobs to specialist agents that work in the background while you carry on. Just ask:
-"Atlas, get the Analyst to summarise the boiler quotes in my Documents folder", or use the **Agents** button.
+Hand long jobs to specialist agents that work in the background while you carry on. Just ask: "Atlas, get the Analyst to summarise the boiler quotes in my Documents folder", or use the **Agents** button.
 
 Agents set up to start with (edit them or add your own in **Agents → Agents**):
 | Agent | Does | Skills |
@@ -181,13 +163,17 @@ Run the **whole team** on a feature with "Atlas, get the team to add CSV export 
 - When a task finishes, Atlas tells you out loud, and you can ask him about the result ("what did the Analyst find?").
 - Your conversation comes first: agents pause between steps while Atlas is answering you.
 - **Pause and resume.** Pause any task (or **Pause all**) from the mission board, its work log, or by asking "Atlas, pause the team". It stops after its current action, keeping its plan, notes and progress. **Resume** carries on from exactly where it got to. A paused stage in a team run holds up the rest of the team until it resumes.
-- **Survives restarts.** Each task's progress is saved after every action. If Atlas is closed or crashes mid-task, the task is marked *interrupted*; resume it to carry on. Tasks are saved in `~/.atlas/tasks` (kept for 90 days) and agents in `~/.atlas/agents`.
+- **Survives restarts.** Each task's progress is saved after every action to `~/.atlas/atlas.db`. If Atlas is closed or crashes mid-task, the task is marked *interrupted*; resume it to carry on. Tasks are kept for 90 days. Agent definitions are JSON files in `~/.atlas/agents/`.
 - One task runs at a time by default. Set `ATLAS_AGENT_CONCURRENCY=2` to run two at once, which is slower for each.
 - **Context length** (how much text the model can handle at once) is raised automatically. On start, Atlas makes a copy of your model's settings with a bigger context, e.g. `atlas-qwen3-8b:ctx32k`. It shares the same model files, so it uses no extra disk space. The size follows your Mac's memory: 32k tokens with 32 GB or more, 16k with 16 GB or more, otherwise 8k. Set `ATLAS_CONTEXT=16384` to choose it yourself, or `0` to leave Ollama's default. To remove the copy: `ollama rm atlas-qwen3-8b:ctx32k`.
 - **Small pieces, automatically.** Agents work in small chunks, so they cope with small models and limited context:
   - **Break tasks into small steps** (on by default, per agent): the agent first plans 2–6 steps, then does each in a fresh, short conversation, carrying forward only the plan, its notes and each step's result.
   - **write_document**: for anything longer than a page, the agent gives an outline and key facts, and Atlas writes the document one section at a time, adding each to the file. No single reply has to hold the whole document.
   - If a reply still gets cut off, the agent is asked for something shorter. Every task ends with a report. The per-reply limit is `ATLAS_AGENT_MAX_TOKENS` (default 8192).
+
+### Feedback loops and human checkpoints in team runs
+
+Any team agent can ask the user a question mid-task (`ask_user` tool) or send work back to an earlier agent (`request_revision` tool). The built-in **Gate** agent (`~/.atlas/agents/gate.json`) is a human checkpoint: add it anywhere in a workflow and it will pause and ask you before work continues. A revision loop is limited to `MAX_REVISIONS = 2` per agent per run to prevent infinite cycles.
 
 ## Use it from your phone
 Your Mac does all the work; your phone shows the same app. Open **Settings → Phone** on the Mac.
@@ -204,6 +190,7 @@ It works wherever your phone has internet, over a secure https link (so the phon
 On the phone:
 - **Talk** records with the phone's microphone; tap again to send. The Mac transcribes it, and the reply is spoken **on the phone** in its own voice, not on the Mac. **Voice** turns phone speech on or off.
 - Everything else works too: history, agents, personality, folders. Picking folders with Browse… and the Phone panel itself are Mac-only.
+- Switching apps or backgrounding the browser disconnects and reconnects automatically via WebSocket — no events are missed on reconnect.
 
 Security: phones must be paired with the secret key in the QR code (kept in `~/.atlas/remote_key`). Without it they see a "Not paired" page. **Unpair all phones** creates a new key. Your Mac must be awake with Atlas running.
 
@@ -215,9 +202,7 @@ After pairing, open Atlas on the phone once, then:
 - **iPhone (Safari):** tap Share, then **Add to Home Screen**.
 - **Android (Chrome):** open the menu ⋮, then **Add to Home screen** or **Install app**.
 
-It opens full-screen with its own icon. A home-screen app keeps its own cookies, separate from
-the browser's, so Atlas gives each paired phone a start address that pairs the app again the first
-time it opens. If you **Unpair all phones**, remove the icon and add it again after re-pairing.
+It opens full-screen with its own icon. A home-screen app keeps its own cookies, separate from the browser's, so Atlas gives each paired phone a start address that pairs the app again the first time it opens. If you **Unpair all phones**, remove the icon and add it again after re-pairing.
 
 ## Notifications
 
@@ -236,7 +221,7 @@ Atlas tells you when something happens while you aren't looking at it. Choose wh
 Phones only get alerts when you're away from the Mac and Atlas isn't open on the phone. A reply goes only to the phone that asked. The Mac must be awake with Atlas running and online. **Unpair all phones** also stops their notifications. Push keys are kept in `~/.atlas/push.json`.
 
 ## Conversation history
-Every conversation is saved as a file in `~/.atlas/history`, one `.jsonl` file per conversation (plain text you can open in any editor). Conversations not used for **90 days** are deleted automatically. Change this with `ATLAS_HISTORY_DAYS`.
+Every conversation is stored in `~/.atlas/atlas.db` (SQLite). Conversations not used for **90 days** are deleted automatically. Change this with `ATLAS_HISTORY_DAYS`.
 
 - **History** (top right): browse past conversations by day, search them, click one to reopen it and carry on, or delete one with ×.
 - **New** (above the chat): starts a fresh conversation. The old one stays in History.
@@ -275,8 +260,26 @@ Memory and notes are saved in `~/.atlas/`.
 | `ATLAS_CONVERSATION_TIMEOUT` | `30` | seconds of quiet before the wake word is needed again |
 | `ATLAS_CONTEXT` | `auto` | context length in tokens (`auto` = by memory, `0` = Ollama's default) |
 | `ATLAS_AGENT_CONCURRENCY` | `1` | background tasks that run at the same time |
-| `ATLAS_HISTORY_DAYS` | `90` | how long conversations are kept |
+| `ATLAS_AGENT_MAX_TOKENS` | `8192` | max tokens per agent reply |
+| `ATLAS_HISTORY_DAYS` | `90` | how long conversations and tasks are kept |
+| `ATLAS_GUI_PORT` | `8765` | port the web interface listens on |
+| `ATLAS_HOME` | `~/.atlas` | data directory (tasks, history, agents, settings) |
 | `ATLAS_BASE_URL` | `http://localhost:11434/v1` | point at another machine, or at LM Studio (`http://localhost:1234/v1`) |
 
 ## Add your own skills
 Write a Python function, add it to `TOOLS_IMPL`, and describe it in `TOOLS_SCHEMA`. The model will start calling it.
+
+## Technology
+
+| Layer | Choice | Why |
+|---|---|---|
+| LLM runtime | Ollama (local) + OpenAI-compatible API | Runs on-device, also works with Gemini / OpenAI / Claude |
+| Web server | FastAPI + uvicorn | Async, low overhead, easy WebSocket support |
+| Real-time events | WebSockets | Reliable reconnection on mobile (replaces SSE) |
+| Storage | SQLite (`~/.atlas/atlas.db`) | ACID writes, concurrent agent safety (replaces JSON/JSONL files) |
+| Speech-to-text | faster-whisper | Runs locally on CPU or Apple GPU |
+| Text-to-speech | macOS `say` / Kokoro / pyttsx3 | Apple voices free, Kokoro for open-source AI voice |
+| Voice ID | sherpa-onnx | On-device speaker recognition |
+| Frontend | Vanilla JS + CSS (no framework) | No build step; `static/gui.js` + `static/gui.css` |
+| Native window | pywebview (optional) | Falls back to the system browser gracefully |
+| Phone access | Tailscale (recommended) or LAN | End-to-end encrypted, works anywhere |

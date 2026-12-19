@@ -494,11 +494,16 @@ class Atlas:
         sys_prompt += "\n" + atlas_files.describe_access()
         agents = ", ".join(f"{a['name']} ({a['role']})" for a in atlas_agents.list_agents())
         if agents:
-            sys_prompt += ("\nBackground agents exist, but only start one (start_agent_task / "
-                           "start_team_task) when the user explicitly asks for an agent, the team or "
-                           "background work. Otherwise do the job yourself in the chat; if it's "
-                           "genuinely too big, you may offer an agent in one sentence and wait for a "
-                           f"yes. Agents: {agents}.")
+            sys_prompt += (
+                "\nAgent rules:"
+                "\n- save_agent / delete_agent / save_workflow / delete_workflow: use immediately "
+                "whenever the user asks you to create, update or delete an agent or workflow — "
+                "no confirmation needed, do it in this turn."
+                "\n- start_agent_task / start_team_task: only use when the user explicitly asks "
+                "for an agent, the team or background work. Otherwise do the job yourself; if it's "
+                "genuinely too big, offer one agent in one sentence and wait for a yes."
+                f"\nAvailable agents: {agents}."
+            )
         running = self.agents.describe_for_assistant() if hasattr(self, "agents") else ""
         if running:
             sys_prompt += "\n" + running

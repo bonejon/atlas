@@ -27,10 +27,10 @@ import time
 from pathlib import Path
 
 import atlas_models
+import atlas_storage
 
 DATA_DIR = Path(os.getenv("ATLAS_HOME", Path.home() / ".atlas"))
 AGENTS_DIR = DATA_DIR / "agents"
-TASKS_DIR = DATA_DIR / "tasks"
 WORKFLOWS_DIR = DATA_DIR / "workflows"
 CONCURRENCY = int(os.getenv("ATLAS_AGENT_CONCURRENCY", "1"))
 TASK_RETENTION_DAYS = int(os.getenv("ATLAS_HISTORY_DAYS", "90"))
@@ -83,6 +83,16 @@ SKILLS = {
                   "desc": "Run the project's automated tests (pytest, npm test, go test…) in a "
                           "read & write folder. Tests are code, so only give this to agents you trust",
                   "tools": ["run_tests"]},
+    "web": {"label": "Web search",
+            "desc": "Search the web for information",
+            "tools": ["web_search"]},
+    "agents": {"label": "Agent tasks",
+               "desc": "Start, monitor, pause, resume and cancel background agent tasks",
+               "tools": ["list_agents", "start_agent_task", "agent_task_status",
+                         "cancel_agent_task", "pause_agent_task", "resume_agent_task"]},
+    "workflows": {"label": "Team workflows",
+                  "desc": "Run multi-agent team workflows (product owner → developer → tester, etc.)",
+                  "tools": ["start_team_task"]},
 }
 
 # --------------------------------------------------------------------------- #
@@ -510,6 +520,79 @@ def delete_workflow(wf_id: str) -> bool:
 
 
 # --------------------------------------------------------------------------- #
+# Text-based tool call parser (for models that emit JSON instead of tool_calls)
+# --------------------------------------------------------------------------- #
+class _TextCall:
+    """Wraps a JSON-embedded tool call so the loop can dispatch it like a real one."""
+    class _Fn:
+        def __init__(self, name: str, args: dict):
+            self.name = name
+            self.arguments = json.dumps(args, ensure_ascii=False)
+    def __init__(self, idx: int, name: str, args: dict):
+        self.id = f"tc_{idx}"
+        self.function = self._Fn(name, args)
+
+
+def _parse_text_calls(text: str) -> list:
+    """Extract tool calls a model embedded as JSON in its reply text.
+
+    Uses a stack-based scanner so it handles nested objects correctly.
+    Fenced ```json``` blocks are tried first; then bare top-level objects.
+    Returns _TextCall objects ready for the agent loop to dispatch.
+    """
+    found, seen = [], set()
+
+    def _try(raw: str):
+        raw = raw.strip()
+        if not raw or raw in seen:
+            return
+        seen.add(raw)
+        try:
+            obj = json.loads(raw)
+            if isinstance(obj.get("name"), str) and isinstance(obj.get("arguments"), dict):
+                found.append(_TextCall(len(found), obj["name"], obj["arguments"]))
+        except (json.JSONDecodeError, AttributeError, TypeError):
+            pass
+
+    # 1. Fenced code blocks (``` or ```json)
+    for m in re.finditer(r"```(?:json)?\s*([\s\S]*?)\s*```", text):
+        _try(m.group(1))
+
+    if found:
+        return found  # fenced blocks are authoritative; skip bare-object scan
+
+    # 2. Stack scan for bare top-level JSON objects
+    i = 0
+    while i < len(text):
+        if text[i] != '{':
+            i += 1
+            continue
+        depth, j, in_str, esc = 0, i, False, False
+        while j < len(text):
+            ch = text[j]
+            if esc:
+                esc = False
+            elif ch == '\\' and in_str:
+                esc = True
+            elif ch == '"':
+                in_str = not in_str
+            elif not in_str:
+                if ch == '{':
+                    depth += 1
+                elif ch == '}':
+                    depth -= 1
+                    if depth == 0:
+                        _try(text[i:j + 1])
+                        i = j + 1
+                        break
+            j += 1
+        else:
+            i += 1  # no matching close brace — skip
+
+    return found
+
+
+# --------------------------------------------------------------------------- #
 # Tasks
 # --------------------------------------------------------------------------- #
 class AgentManager:
@@ -529,28 +612,18 @@ class AgentManager:
         self.cancelled: set[str] = set()
         self.paused: set[str] = set()      # asked to pause at the next safe point
         self._waiting: dict[str, queue.Queue] = {}  # task_id → reply queue
-        self.lock = threading.Lock()
-        TASKS_DIR.mkdir(parents=True, exist_ok=True)
+        self._db = atlas_storage.Storage.shared()
         self._recover()
         self._prune()
         for _ in range(max(1, CONCURRENCY)):
             threading.Thread(target=self._worker, daemon=True).start()
 
     # -- storage -------------------------------------------------------------
-    def _path(self, task_id: str) -> Path:
-        return TASKS_DIR / f"{_safe_id(task_id)}.json"
-
     def load(self, task_id: str) -> dict | None:
-        try:
-            return json.loads(self._path(task_id).read_text())
-        except (FileNotFoundError, json.JSONDecodeError, ValueError):
-            return None
+        return self._db.load_task(_safe_id(task_id))
 
     def _save(self, task: dict):
-        with self.lock:
-            tmp = self._path(task["id"]).with_suffix(".tmp")
-            tmp.write_text(json.dumps(task, indent=1, ensure_ascii=False))
-            tmp.replace(self._path(task["id"]))
+        self._db.save_task(task)
 
     @staticmethod
     def summary(task: dict) -> dict:
@@ -576,33 +649,19 @@ class AgentManager:
         }
 
     def list(self, limit: int = 100) -> list[dict]:
-        tasks = []
-        for p in sorted(TASKS_DIR.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True)[:limit]:
-            try:
-                tasks.append(self.summary(json.loads(p.read_text())))
-            except (json.JSONDecodeError, KeyError):
-                pass
-        return tasks
+        return [self.summary(t) for t in self._db.list_tasks(limit)]
 
     def _recover(self):
-        """Tasks that were running or waiting when the app quit are marked interrupted.
-        They can be resumed from their last checkpoint."""
-        for p in TASKS_DIR.glob("*.json"):
-            try:
-                t = json.loads(p.read_text())
-            except json.JSONDecodeError:
-                continue
+        """Tasks that were running or waiting when the app quit are marked interrupted."""
+        for t in self._db.list_tasks(500):
             if t.get("status") in ("queued", "running"):
                 t["status"] = "interrupted"
                 t["error"] = ("Atlas was closed while this was running. Resume to carry on "
                               + ("from where it got to." if t.get("checkpoint") else "(it will start again)."))
-                p.write_text(json.dumps(t, indent=1, ensure_ascii=False))
+                self._db.save_task(t)
 
     def _prune(self):
-        cutoff = time.time() - TASK_RETENTION_DAYS * 86400
-        for p in TASKS_DIR.glob("*.json"):
-            if p.stat().st_mtime < cutoff:
-                p.unlink()
+        self._db.prune_tasks(TASK_RETENTION_DAYS)
 
     def _emit(self, kind: str, task: dict, **extra):
         if self.on_event:
@@ -710,8 +769,7 @@ class AgentManager:
         task = self.load(task_id)
         if not task or task["status"] in ("queued", "running"):
             return False
-        self._path(task_id).unlink()
-        return True
+        return self._db.delete_task(task_id)
 
     def describe_for_assistant(self) -> str:
         running = [t for t in self.list(20) if t["status"] in ("queued", "running", "paused", "interrupted")]
@@ -749,12 +807,17 @@ class AgentManager:
             "Never invent file contents or results. If something fails, try another approach "
             "or report it.",
         ]
-        if "write_files" in agent["skills"]:
-            lines.append("For any document longer than a page, use write_document (an outline plus "
-                         "the key facts; each section is then written separately). Use write_file "
-                         "only for short files. Very long single replies get cut off.")
         if any(s in agent["skills"] for s in ("read_files", "write_files", "open_files")):
             lines.append(self.folder_access())
+        if "write_files" in agent["skills"]:
+            lines.append(
+                "CRITICAL: Never put file contents, documents, code or reports in your reply "
+                "text — they will be lost and not saved anywhere. You MUST call write_file or "
+                "write_document to save anything to disk. Use write_file for short content and "
+                "write_document for anything longer than a page (call it with an outline; each "
+                "section is written separately so nothing gets cut off). Always report the saved "
+                "file path(s) when you call finish."
+            )
         lines.append(f"Today is {dt.date.today():%A %d %B %Y}.")
         if notes:
             lines.append("Your saved progress notes so far:\n" + "\n".join(f"- {n}" for n in notes))
@@ -983,7 +1046,7 @@ class AgentManager:
     def _loop(self, task, agent, tools, notes, messages, max_steps, add, ck=None) -> tuple[str, str]:
         """Returns (outcome, text): done / cancelled / paused / limit / cutoff / quiet.
         ck: the task's checkpoint, updated after every action so the work can resume."""
-        nudged = False       # reminded to call finish
+        no_tool_count = 0    # consecutive steps with text but no tool calls
         cut_offs = 0         # replies that hit the length limit
         ck = ck if ck is not None else {}
         for step in range(max(1, max_steps)):
@@ -1000,6 +1063,13 @@ class AgentManager:
             text = re.sub(r"<think>.*?(</think>|$)", "", msg.content or "", flags=re.S).strip()
             calls = msg.tool_calls or []
 
+            # Some local models (e.g. qwen2.5-coder) output tool calls as JSON blocks in
+            # their text rather than via the API's tool_calls field.  Parse and execute them.
+            if not calls and text:
+                calls = _parse_text_calls(text)
+                if calls:
+                    text = ""   # don't also emit the raw JSON as a thought
+
             if finish_reason == "length":
                 cut_offs += 1
                 add(task, "info", text=f"Reply was cut off for being too long ({cut_offs}); "
@@ -1012,21 +1082,36 @@ class AgentManager:
                 add(task, "thought", text=text[:1000])
 
             if not calls:
-                if nudged:
-                    return ("done", text) if text else ("quiet", "")
-                nudged = True  # small models sometimes just stop (or go quiet): remind them once
+                no_tool_count += 1
                 if text:
                     messages.append({"role": "assistant", "content": text})
-                messages.append({"role": "user", "content": (
-                    "If this is complete, call finish with your report. Otherwise carry on "
-                    "using your tools." + ("" if text else " (Your last reply was empty.)"))})
+                if no_tool_count >= 2:
+                    return ("done", text) if text else ("quiet", "")
+                # First no-tool reply: give a targeted nudge
+                if "write_files" in agent["skills"] and text:
+                    hint = ("You put content in your reply but nothing was saved to disk. "
+                            "Call write_file (short content) or write_document (anything "
+                            "longer than a page) to actually write the file — your reply "
+                            "text is not saved anywhere. If the task is fully done, call finish.")
+                else:
+                    hint = ("If this is complete, call finish with your report. Otherwise "
+                            "carry on using your tools."
+                            + ("" if text else " (Your last reply was empty.)"))
+                messages.append({"role": "user", "content": hint})
                 continue
 
-            messages.append({"role": "assistant", "content": msg.content or "", "tool_calls": [
-                {"id": c.id or f"call_{step}_{i}", "type": "function",
-                 "function": {"name": c.function.name, "arguments": c.function.arguments or "{}"},
-                 **({"extra_content": atlas_models.extra_of(c)} if atlas_models.extra_of(c) else {})}
-                for i, c in enumerate(calls)]})
+            text_sourced = calls and isinstance(calls[0], _TextCall)
+            if text_sourced:
+                # Model put JSON in its text — append as plain assistant message, collect
+                # results into a single user message so the model understands them.
+                messages.append({"role": "assistant", "content": msg.content or ""})
+                tool_results: list[str] = []
+            else:
+                messages.append({"role": "assistant", "content": msg.content or "", "tool_calls": [
+                    {"id": c.id or f"call_{step}_{i}", "type": "function",
+                     "function": {"name": c.function.name, "arguments": c.function.arguments or "{}"},
+                     **({"extra_content": atlas_models.extra_of(c)} if atlas_models.extra_of(c) else {})}
+                    for i, c in enumerate(calls)]})
             for i, c in enumerate(calls):
                 name, call_id = c.function.name, c.id or f"call_{step}_{i}"
                 try:
@@ -1052,8 +1137,9 @@ class AgentManager:
                         else:
                             add(task, "progress",
                                 text=f"Requesting revision from {target}: {reason[:200]}")
-                            messages.append({"role": "tool", "tool_call_id": call_id,
-                                             "content": "Revision request sent. The workflow will loop back."})
+                            if not text_sourced:
+                                messages.append({"role": "tool", "tool_call_id": call_id,
+                                                 "content": "Revision request sent. The workflow will loop back."})
                             return "revision", f"{target}|||{reason}"
                     elif name == "ask_user":
                         question = str(args.get("question", "")).strip()
@@ -1066,7 +1152,6 @@ class AgentManager:
                             self._save(task)
                             add(task, "question", text=question)
                             self._emit("question", task, question=question)
-                            # block until the user replies or the task is cancelled
                             answer = None
                             while answer is None:
                                 if task["id"] in self.cancelled:
@@ -1095,7 +1180,12 @@ class AgentManager:
                 if name != "write_document":
                     add(task, "tool", name=name,
                         args=json.dumps(args, ensure_ascii=False)[:300] if args else "", text=result[:600])
-                messages.append({"role": "tool", "tool_call_id": call_id, "content": result})
+                if text_sourced:
+                    tool_results.append(f"{name}: {result}")
+                else:
+                    messages.append({"role": "tool", "tool_call_id": call_id, "content": result})
+            if text_sourced and tool_results:
+                messages.append({"role": "user", "content": "Tool results:\n" + "\n".join(tool_results)})
         add(task, "info", text=f"Reached the {max_steps}-step limit for this part.")
         return "limit", ""
 
@@ -1251,6 +1341,43 @@ def assistant_tools_schema() -> list:
            "pauses everything running or waiting.", {"task_id": S}, ["task_id"]),
         fn("resume_agent_task", "Resume paused or interrupted background work from where it got "
            "to. task_id 'all' resumes everything paused or interrupted.", {"task_id": S}, ["task_id"]),
+        # --- agent & workflow management ---
+        fn("list_skills",
+           "List every skill that can be granted to an agent, with what each one allows."),
+        fn("save_agent",
+           "Create a new agent or update an existing one. "
+           "Omit 'id' to create; supply the existing id to update in place. "
+           f"Valid skill keys: {', '.join(SKILLS)}.",
+           {"id":           {**S, "description": "Leave blank when creating a new agent"},
+            "name":         {**S, "description": "Display name, e.g. 'Researcher'"},
+            "role":         {**S, "description": "One sentence: what this agent specialises in"},
+            "personality":  {**S, "description": "How it should approach and communicate its work"},
+            "instructions": {**S, "description": "Step-by-step guidance the agent follows (up to 4 000 chars)"},
+            "skills":       {"type": "array", "items": S,
+                             "description": "Skills to grant — use list_skills to see valid keys"},
+            "think":        {"type": "boolean",
+                             "description": "Enable extended thinking for harder reasoning tasks (slower)"}},
+           ["name", "role", "instructions", "skills"]),
+        fn("delete_agent",
+           "Permanently delete a custom agent. Built-in team agents are recreated on next start.",
+           {"id": {**S, "description": "Agent id, e.g. 'my-researcher'"}},
+           ["id"]),
+        fn("list_workflows",
+           "List saved workflows and what each one does."),
+        fn("save_workflow",
+           "Create a new workflow or update an existing one. "
+           "A workflow is a named sequence of task instructions run in order. "
+           "Omit 'id' to create; supply the existing id to update.",
+           {"id":          {**S, "description": "Leave blank when creating"},
+            "name":        {**S, "description": "Short name, e.g. 'Morning briefing'"},
+            "description": {**S, "description": "What this workflow does"},
+            "steps":       {"type": "array", "items": S,
+                            "description": "Ordered task instructions, one string per step"}},
+           ["name", "steps"]),
+        fn("delete_workflow",
+           "Permanently delete a saved workflow.",
+           {"id": {**S, "description": "Workflow id"}},
+           ["id"]),
     ]
 
 
@@ -1329,6 +1456,53 @@ def assistant_tools_impl(manager: AgentManager, allowed=None) -> dict:
             return "I couldn't find that task."
         return f"Cancelling task #{t['id'][-4:]}." if manager.cancel(t["id"]) else "That task has already finished."
 
+    # --- agent & workflow management ---
+
+    def list_skills_tool():
+        return "\n".join(f"{k}: {v['desc']}" for k, v in SKILLS.items())
+
+    def save_agent_tool(name: str, role: str, instructions: str, skills: list,
+                        id: str = "", personality: str = "", think: bool = False):
+        try:
+            a = save_agent({"id": id, "name": name, "role": role, "personality": personality,
+                            "instructions": instructions, "skills": skills, "think": think})
+            action = "Updated" if id else "Created"
+            return f"{action} agent '{a['name']}' (id: {a['id']})."
+        except Exception as e:
+            return f"Error: {e}"
+
+    def delete_agent_tool(id: str):
+        try:
+            ok = delete_agent(id)
+            return f"Deleted agent '{id}'." if ok else f"No agent with id '{id}' found."
+        except Exception as e:
+            return f"Error: {e}"
+
+    def list_workflows_tool():
+        wfs = list_workflows()
+        if not wfs:
+            return "No workflows saved yet."
+        return "\n".join(f"{w['name']} (id: {w['id']}): {w.get('description', '')} "
+                         f"[{len(w.get('steps', []))} steps]" for w in wfs)
+
+    def save_workflow_tool(name: str, steps: list, id: str = "", description: str = ""):
+        try:
+            w = save_workflow({"id": id, "name": name, "description": description, "steps": steps})
+            action = "Updated" if id else "Created"
+            return f"{action} workflow '{w['name']}' (id: {w['id']}, {len(w['steps'])} steps)."
+        except Exception as e:
+            return f"Error: {e}"
+
+    def delete_workflow_tool(id: str):
+        try:
+            ok = delete_workflow(id)
+            return f"Deleted workflow '{id}'." if ok else f"No workflow with id '{id}' found."
+        except Exception as e:
+            return f"Error: {e}"
+
     return {"list_agents": list_agents_tool, "start_agent_task": start_tool, "start_team_task": team_tool,
             "agent_task_status": status_tool, "cancel_agent_task": cancel_tool,
-            "pause_agent_task": pause_tool, "resume_agent_task": resume_tool}
+            "pause_agent_task": pause_tool, "resume_agent_task": resume_tool,
+            "list_skills": list_skills_tool, "save_agent": save_agent_tool,
+            "delete_agent": delete_agent_tool, "list_workflows": list_workflows_tool,
+            "save_workflow": save_workflow_tool, "delete_workflow": delete_workflow_tool}

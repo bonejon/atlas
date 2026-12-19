@@ -1,6 +1,9 @@
 openai>=1.30
 anthropic>=0.40
 psutil
+fastapi
+uvicorn[standard]
+websockets
 # QR codes for pairing your phone
 qrcode
 # native window for the GUI (optional: falls back to your browser)

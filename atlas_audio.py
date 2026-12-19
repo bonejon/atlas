@@ -64,6 +64,21 @@ def _cfg(env: str, key: str, default):
     return os.getenv(env) or default
 
 
+# Emoji and pictograph Unicode ranges — stripped before TTS so they aren't read aloud.
+_EMOJI_RE = re.compile(
+    "["
+    "\U0001F600-\U0001F64F"  # emoticons
+    "\U0001F300-\U0001F5FF"  # misc symbols & pictographs
+    "\U0001F680-\U0001F6FF"  # transport & map
+    "\U0001F700-\U0001FAFF"  # extended symbols blocks
+    "\U00002600-\U000027BF"  # misc symbols, dingbats
+    "\U0001F1E0-\U0001F1FF"  # regional indicator letters (flags)
+    "\U0000FE00-\U0000FE0F"  # variation selectors
+    "\U0000200D"             # zero-width joiner (emoji sequences)
+    "]+",
+    flags=re.UNICODE,
+)
+
 TTS_ENGINE = _cfg("ATLAS_TTS", "tts", "say" if IS_MAC else "auto")   # say / kokoro / pyttsx3 / auto
 MAC_VOICE = _cfg("ATLAS_VOICE", "mac_voice", "auto")                 # auto = best British voice installed
 KOKORO_VOICE = _cfg("ATLAS_KOKORO_VOICE", "kokoro_voice", "bm_george")
@@ -455,6 +470,7 @@ class Speaker:
     # -- public API ---------------------------------------------------------------
     def say(self, text: str, **opts):
         text = re.sub(r"[*_#`>]", "", text).strip()
+        text = _EMOJI_RE.sub("", text).strip()
         if text:
             self.last = text
             with self.cv:
