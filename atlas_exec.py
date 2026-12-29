@@ -60,8 +60,10 @@ def tool_run_tests(command: str, folder: str) -> str:
         return f"Access denied: {e} (tests can only run in a read & write folder)."
     if not cwd.is_dir():
         return f"{folder} isn't a folder."
-    if argv[0] == "python":  # use the same Python the assistant runs on
-        argv[0] = sys.executable
+    if argv[0] == "python":
+        # the same Python the assistant runs on; a packaged Atlas.app has none of its own,
+        # so there it's the Mac's python3
+        argv[0] = "python3" if getattr(sys, "frozen", False) else sys.executable
     code, out = run_sandboxed(argv, cwd, TIMEOUT)
     if code is None:
         return out

@@ -74,6 +74,16 @@ This creates `~/Applications/Atlas.app` with its own name and icon. Open it from
 - Run `python make_app.py` again if you rename the assistant, move this folder or recreate `.venv`.
 - Environment variables you `export` in Terminal don't reach the app. Use the in-app settings panels instead.
 
+### Build a standalone app to share
+`make_app.py` makes an app that runs your copy of the code. To make one that anybody can download, with Python and every package inside it:
+```bash
+packaging/build_app.sh
+```
+This creates `dist/Atlas.app` and `dist/Atlas-<version>-macos-arm64.zip` (Apple Silicon; the version is set in `packaging/atlas.spec`). Attach the zip to a GitHub release.
+- The app is not notarised by Apple, so the first time people open it, they right-click it and choose **Open**, then **Open** again.
+- People still install Ollama themselves, or add a cloud API key.
+- Run tests and Run commands use the Mac's own `python3`, as the app has no Python of its own for your projects.
+
 ## Personality
 Open **Settings → Personality** to set:
 - **What it calls you**: your first name, or leave it blank and it won't use "sir" or any title.

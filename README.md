@@ -124,6 +124,10 @@ Be aware that commands *can* change or delete files inside a read & write folder
 
 ## Quick start
 
+**Download:** get `Atlas-…-macos-arm64.zip` from the [latest release](https://github.com/bonejon/atlas/releases/latest) (Apple Silicon Macs), unzip it and move Atlas to Applications. The first time, right-click it and choose **Open**, as it isn't notarised by Apple yet. You'll also need [Ollama](https://ollama.com) with a model (`ollama pull qwen3:8b`), or a cloud API key.
+
+**Or run it from source:**
+
 ```bash
 # 1. Install Ollama (https://ollama.com), then pull a model that's good at tool calling
 ollama pull qwen3:8b
@@ -148,3 +152,7 @@ Then open **Settings → Folders** and share a project folder as read & write. S
 ## Under the hood
 
 Python · FastAPI + WebSockets · SQLite · Ollama and OpenAI-compatible APIs · Anthropic SDK · faster-whisper · macOS `sandbox-exec` · plain JavaScript and CSS, with no build step. Details in [SETUP.md](SETUP.md#technology).
+
+## Licence and contributing
+
+Atlas is open source under the [MIT License](LICENSE). Bug reports, ideas and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).

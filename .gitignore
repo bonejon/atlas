@@ -34,3 +34,6 @@ credentials.json
 
 # Logs
 *.log
+
+# Built app (packaging/build_app.sh)
+packaging/atlas.icns
