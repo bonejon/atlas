@@ -206,6 +206,8 @@ class App:
         if kind == "question":
             self.hub.emit("question", id=task["id"], question=extra.get("question", ""),
                           agent=task.get("agent_name", ""))
+            self.notes.notify("agents", core.ASSISTANT_NAME, extra.get("question", ""),
+                              subtitle=f"{task.get('agent_name') or 'An agent'} needs your input")
         if kind in ("finished", "failed"):
             msg = self.brain.announcement(task)
             loud = self.brain.should_announce(kind, task)
@@ -657,6 +659,7 @@ async def api_profile():
 @app.get("/api/agents")
 async def api_agents():
     return JSONResponse({"agents": atlas_agents.list_agents(), "team": atlas_agents.TEAM_ORDER,
+                         "decide_default": atlas_agents.decide_threshold(),
                          "skills": {k: {"label": v["label"], "desc": v["desc"]}
                                     for k, v in atlas_agents.SKILLS.items()}})
 
@@ -966,7 +969,7 @@ async def api_tasks_start(request: Request):
         if data.get("agent_id") == "__team__":
             roles = data.get("roles") or None
             if roles:
-                roles = [str(r) for r in roles if str(r).strip()]
+                roles = atlas_agents.clean_steps(roles)
             return JSONResponse({"task": mgr.start_team(str(data.get("request", "")),
                                                         str(data.get("folder", "")),
                                                         roles=roles)})

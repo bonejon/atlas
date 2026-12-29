@@ -37,6 +37,29 @@ TASK_RETENTION_DAYS = int(os.getenv("ATLAS_HISTORY_DAYS", "90"))
 KEEP_RECENT_MESSAGES = 12      # full detail kept for the latest steps
 OLD_RESULT_CHARS = 500         # older tool results are cut down to this
 MAX_REVISIONS = 2              # max times a single agent can be asked to revise per run
+MAX_STEPS_LIMIT = 500          # most steps an agent can be given
+# In a workflow every agent gets these skills, whatever its own settings, so the team can work
+# on its own. They only work inside the shared folders. (Notes live outside them, and web search
+# and opening files only pop things up on screen, so those stay as each agent has them.)
+WORKFLOW_SKILLS = ["read_files", "write_files", "run_tests", "run_commands", "clock"]
+WORKFLOW_MIN_STEPS = int(os.getenv("ATLAS_WORKFLOW_MIN_STEPS", "150"))
+RETRY_DELAYS = (5, 15, 45, 90, 180)  # seconds between attempts when the AI service has a hiccup
+SETTINGS_FILE = DATA_DIR / "settings.json"
+DEFAULT_DECIDE_CONFIDENCE = 80  # % at or above which an agent makes the call itself
+
+
+def decide_threshold() -> int:
+    """Confidence (0-100) an agent needs to decide without asking. Settings key
+    'agent_decide_confidence'; 101 means always ask, 0 means never ask."""
+    try:
+        value = json.loads(SETTINGS_FILE.read_text()).get("agent_decide_confidence")
+    except (OSError, ValueError, AttributeError):
+        value = None
+    try:
+        return max(0, min(101, int(value if value is not None else
+                                   os.getenv("ATLAS_DECIDE_CONFIDENCE", DEFAULT_DECIDE_CONFIDENCE))))
+    except (TypeError, ValueError):
+        return DEFAULT_DECIDE_CONFIDENCE
 # Longest single reply from an agent (tokens). Hidden "thinking" counts towards it, and so
 # does the text of a file it writes in one go, so it needs to be generous.
 MAX_REPLY_TOKENS = int(os.getenv("ATLAS_AGENT_MAX_TOKENS", "8192"))
@@ -83,6 +106,10 @@ SKILLS = {
                   "desc": "Run the project's automated tests (pytest, npm test, go test…) in a "
                           "read & write folder. Tests are code, so only give this to agents you trust",
                   "tools": ["run_tests"]},
+    "run_commands": {"label": "Run commands",
+                     "desc": "Run terminal commands (install packages, git, build, run the app) in "
+                             "read & write folders. Sandboxed to the folders you share",
+                     "tools": ["run_command"]},
     "web": {"label": "Web search",
             "desc": "Search the web for information",
             "tools": ["web_search"]},
@@ -305,14 +332,23 @@ AGENT_TOOLS = [
                        "required": ["note"]}}},
     {"type": "function", "function": {
         "name": "ask_user",
-        "description": ("Pause the task and ask the user a question. Use this when you genuinely "
-                        "need human input to continue — a decision only they can make, missing "
+        "description": ("Use this when you face a decision you can't settle from the files, the "
+                        "task or common sense: a choice only the user can make, missing "
                         "credentials, or an ambiguity that would cause the wrong outcome if you "
-                        "guessed. Do not use it for things you can figure out yourself. The task "
-                        "will be unblocked as soon as the user replies."),
+                        "guessed wrong. Always give the decision you would make yourself and an "
+                        "honest confidence that it is what the user wants. If your confidence is "
+                        "high enough, you go ahead with your decision straight away (record it as "
+                        "an assumption in your report); otherwise the task pauses and the user is "
+                        "asked. Do not use it for things you can figure out yourself."),
         "parameters": {"type": "object", "properties": {
-            "question": {"type": "string", "description": "The question to show the user."}},
-            "required": ["question"]}}},
+            "question": {"type": "string", "description": "The question, as the user would see it."},
+            "proposed_decision": {"type": "string",
+                                  "description": "What you would decide, and in a few words why."},
+            "confidence": {"type": "integer", "minimum": 0, "maximum": 100,
+                           "description": "0-100: how sure you are the user would choose the "
+                                          "same. Be honest: 50 means a coin toss; above 90 means "
+                                          "the files or task practically say so."}},
+            "required": ["question", "proposed_decision", "confidence"]}}},
     {"type": "function", "function": {
         "name": "request_revision",
         "description": ("Send work back to an earlier agent in the team workflow for revision or "
@@ -354,6 +390,18 @@ def _safe_id(x: str) -> str:
     return x
 
 
+def _transient(e: Exception) -> bool:
+    """A passing problem worth retrying (not a mistake in the request itself)."""
+    for obj in (e, getattr(e, "response", None)):
+        code = getattr(obj, "status_code", None) or getattr(obj, "status", None)
+        if isinstance(code, int):
+            return code in (408, 409, 425, 429) or code >= 500
+    name = type(e).__name__
+    return any(w in name for w in ("Timeout", "Connection", "Connect", "Overloaded", "RateLimit",
+                                   "InternalServer", "ServiceUnavailable", "RemoteProtocol",
+                                   "ReadError", "APIConnection"))
+
+
 # --------------------------------------------------------------------------- #
 # Agent profiles
 # --------------------------------------------------------------------------- #
@@ -368,7 +416,7 @@ def _clean_agent(a: dict) -> dict:
         "skills": skills,
         "think": bool(a.get("think", False)),
         "plan": bool(a.get("plan", True)),   # split tasks into small steps first
-        "max_steps": max(5, min(150, int(a.get("max_steps", 30) or 30))),
+        "max_steps": max(5, min(MAX_STEPS_LIMIT, int(a.get("max_steps", 30) or 30))),
         "model": str(a.get("model", "") or "").strip()[:120],   # '' = the agents' default
     }
 
@@ -480,12 +528,36 @@ def delete_agent(agent_id: str) -> bool:
 # --------------------------------------------------------------------------- #
 # Workflows
 # --------------------------------------------------------------------------- #
+def clean_step(s) -> dict | None:
+    """One workflow step: {"agent": id, "confidence": 0-101 or None (use the default),
+    "send_back": agent ids it may return work to, or None (any earlier step)}.
+    Older workflows saved a plain agent id; that still works."""
+    if isinstance(s, str):
+        s = {"agent": s}
+    if not isinstance(s, dict) or not str(s.get("agent", "")).strip():
+        return None
+    conf = s.get("confidence")
+    try:
+        conf = None if conf in (None, "") else max(0, min(101, int(conf)))
+    except (TypeError, ValueError):
+        conf = None
+    back = s.get("send_back")
+    back = None if back is None else [str(x) for x in back if str(x).strip()]
+    return {"agent": str(s["agent"]).strip(), "confidence": conf, "send_back": back}
+
+
+def clean_steps(steps) -> list[dict]:
+    return [c for c in (clean_step(s) for s in (steps or [])) if c]
+
+
 def list_workflows() -> list[dict]:
     WORKFLOWS_DIR.mkdir(parents=True, exist_ok=True)
     result = []
     for p in sorted(WORKFLOWS_DIR.glob("*.json")):
         try:
-            result.append(json.loads(p.read_text()))
+            wf = json.loads(p.read_text())
+            wf["steps"] = clean_steps(wf.get("steps"))
+            result.append(wf)
         except Exception:
             pass
     return result
@@ -505,7 +577,7 @@ def save_workflow(wf: dict) -> dict:
         "id": wf["id"],
         "name": str(wf.get("name", "Workflow")).strip()[:60],
         "description": str(wf.get("description", "")).strip()[:300],
-        "steps": [str(s) for s in (wf.get("steps") or []) if str(s).strip()],
+        "steps": clean_steps(wf.get("steps")),
     }
     (WORKFLOWS_DIR / f"{clean['id']}.json").write_text(json.dumps(clean, indent=2, ensure_ascii=False))
     return clean
@@ -689,14 +761,31 @@ class AgentManager:
         self._emit("queued", task)
         return self.summary(task)
 
-    def start_team(self, brief: str, project_folder: str = "", roles: list[str] | None = None) -> dict:
-        """Run the product team in order; each step gets the earlier steps' results."""
-        roles = [r for r in (roles or TEAM_ORDER) if get_agent(r)]
-        if not roles:
+    def start_team(self, brief: str, project_folder: str = "", roles: list | None = None) -> dict:
+        """Run the product team in order; each step gets the earlier steps' results.
+        roles: agent ids, or workflow steps ({agent, confidence, send_back})."""
+        steps = [s for s in clean_steps(roles or TEAM_ORDER) if get_agent(s["agent"])]
+        if not steps:
             raise ValueError("The team agents are missing. Add them in Agents.")
+        roles = [s["agent"] for s in steps]
         chain = {"run": secrets.token_hex(3), "roles": roles, "pos": 1, "len": len(roles),
+                 "steps": steps,
                  "brief": brief.strip(), "folder": project_folder.strip(), "history": []}
         return self.start(roles[0], self._chain_request(chain), chain)
+
+    @staticmethod
+    def step_settings(chain: dict | None, pos: int | None = None) -> dict:
+        """The settings of a run's step (1-based; default: the current one)."""
+        steps = (chain or {}).get("steps") or []
+        pos = pos or (chain or {}).get("pos", 0)
+        return steps[pos - 1] if 0 < pos <= len(steps) else {}
+
+    @staticmethod
+    def send_back_targets(chain: dict) -> list[str]:
+        """Earlier agents the current step may send work back to."""
+        earlier = list(dict.fromkeys(chain["roles"][:chain["pos"] - 1]))
+        allowed = AgentManager.step_settings(chain).get("send_back")
+        return earlier if allowed is None else [r for r in earlier if r in allowed]
 
     @staticmethod
     def _chain_request(chain: dict) -> str:
@@ -708,6 +797,14 @@ class AgentManager:
         parts.append(f"You are step {chain['pos']} of {chain['len']} in the team workflow "
                      f"({' → '.join(get_agent(r)['name'] for r in chain['roles'] if get_agent(r))}). "
                      f"Do your part as the {role['name']}.")
+        targets = AgentManager.send_back_targets(chain)
+        if chain["pos"] > 1:
+            parts.append(("If earlier work has a gap you can't resolve yourself, you may use "
+                          "request_revision to send it back to: "
+                          + ", ".join(f"{(get_agent(r) or {}).get('name', r)} (id: {r})" for r in targets)
+                          + ".") if targets else
+                         "You can't send work back to earlier steps in this workflow: resolve gaps "
+                         "yourself and note them in your report.")
         # If this agent was sent a revision request, surface it prominently
         revisions = [r for r in (chain.get("revisions") or []) if r.get("to") == current_id]
         if revisions:
@@ -843,7 +940,14 @@ class AgentManager:
             if m.get("role") == "tool" and len(m.get("content", "")) > OLD_RESULT_CHARS:
                 m = dict(m, content=m["content"][:OLD_RESULT_CHARS] + " …[shortened]")
             slim.append(m)
-        return head + slim[-24:] + recent
+        # Never separate a tool result from the call that asked for it (the API rejects that):
+        # reach back to the call, and drop results whose call is already gone (old checkpoints).
+        start = max(0, len(slim) - 24)
+        while start > 0 and slim[start].get("role") == "tool":
+            start -= 1
+        while start < len(slim) and slim[start].get("role") == "tool":
+            start += 1
+        return head + slim[start:] + recent
 
     def _step(self, task: dict, add):
         """The user's conversation comes first: a local agent waits while the assistant is
@@ -854,12 +958,28 @@ class AgentManager:
             time.sleep(0.3)
 
     def _call(self, system: str, messages: list, tools: list | None, think: bool):
-        """Returns (message, finish_reason). finish_reason 'length' means it was cut off."""
+        """Returns (message, finish_reason). finish_reason 'length' means it was cut off.
+        Retries when the AI service has a passing problem (overloaded, rate limit, timeout)."""
         ref = getattr(self.tl, "ref", "") or self.model_for(None)
-        choice = self.models.chat(
-            ref, think=think, tools=tools or None, temperature=0.3, max_tokens=MAX_REPLY_TOKENS,
-            messages=[{"role": "system", "content": system}] + messages).choices[0]
-        return choice.message, (choice.finish_reason or "")
+        task, add = getattr(self.tl, "task", None), getattr(self.tl, "add", None)
+        for attempt in range(len(RETRY_DELAYS) + 1):
+            try:
+                choice = self.models.chat(
+                    ref, think=think, tools=tools or None, temperature=0.3, max_tokens=MAX_REPLY_TOKENS,
+                    messages=[{"role": "system", "content": system}] + messages).choices[0]
+                return choice.message, (choice.finish_reason or "")
+            except Exception as e:  # noqa: BLE001
+                if attempt >= len(RETRY_DELAYS) or not _transient(e):
+                    raise
+                wait = RETRY_DELAYS[attempt]
+                if task is not None and add:
+                    add(task, "info", text=f"The AI service had a problem ({str(e)[:160]}). Trying "
+                                           f"again in {wait}s (attempt {attempt + 2} of {len(RETRY_DELAYS) + 1}).")
+                end = time.time() + wait
+                while time.time() < end:
+                    if task is not None and (task["id"] in self.cancelled or task["id"] in self.paused):
+                        raise
+                    time.sleep(0.5)
 
     def _summary(self, agent: dict, notes: list, messages: list, ask: str) -> str:
         """Ask the agent (without tools) for a report. Returns '' if it gives nothing."""
@@ -902,6 +1022,10 @@ class AgentManager:
         """Runs a task, saving a checkpoint after every action so it can be paused and
         resumed later, even after Atlas has been closed."""
         agent = task["agent"]
+        if task.get("chain"):
+            agent = dict(agent, skills=[s for s in dict.fromkeys(agent["skills"] + WORKFLOW_SKILLS)
+                                        if s != "notes"],
+                         max_steps=max(agent["max_steps"], WORKFLOW_MIN_STEPS))
         tools = self._tools_for(agent)
         task["model"] = task.get("model") or self.model_for(agent)
         self.tl.ref = task["model"]
@@ -915,6 +1039,7 @@ class AgentManager:
             t["steps"].append({"t": _now(), "type": kind, **data})
             self._save(t)
             self._emit("progress", t)
+        self.tl.task, self.tl.add = task, add  # for retry messages from _call
 
         task.update(status="running", started=task.get("started") or _now(), error="", finished=None)
         self._save(task)
@@ -1012,6 +1137,9 @@ class AgentManager:
         if target_pos >= chain["pos"]:
             return self._finish(task, f"Can only loop back to an earlier step ('{target_id}' "
                                 "is at or after the current position).")
+        if target_id not in self.send_back_targets(chain):
+            return self._finish(task, f"This step isn't set up to send work back to '{target_id}'. "
+                                "Continuing without revision.")
         # Enforce loop limit per target
         counts = dict(chain.get("revision_counts") or {})
         if counts.get(target_id, 0) >= MAX_REVISIONS:
@@ -1134,6 +1262,12 @@ class AgentManager:
                             result = "Error: 'to' must name an agent ID."
                         elif not task.get("chain"):
                             result = "Error: request_revision only works inside a team workflow."
+                        elif target not in self.send_back_targets(task["chain"]):
+                            allowed = self.send_back_targets(task["chain"])
+                            result = (f"Error: this step can't send work back to '{target}'. "
+                                      + (f"Allowed: {', '.join(allowed)}." if allowed else
+                                         "It can't send work back at all: resolve the gap "
+                                         "yourself and note it in your report."))
                         else:
                             add(task, "progress",
                                 text=f"Requesting revision from {target}: {reason[:200]}")
@@ -1143,9 +1277,27 @@ class AgentManager:
                             return "revision", f"{target}|||{reason}"
                     elif name == "ask_user":
                         question = str(args.get("question", "")).strip()
+                        proposal = str(args.get("proposed_decision", "")).strip()
+                        try:
+                            confidence = max(0, min(100, int(float(args.get("confidence", 0)))))
+                        except (TypeError, ValueError):
+                            confidence = 0
+                        step_conf = self.step_settings(task.get("chain")).get("confidence")
+                        threshold = decide_threshold() if step_conf is None else step_conf
                         if not question:
                             result = "Error: question was empty."
+                        elif proposal and confidence >= threshold:
+                            note = f"Decided without asking ({confidence}% sure): {question} → {proposal}"
+                            notes.append(note[:500])
+                            add(task, "decision", text=note[:600])
+                            result = (f"Your confidence ({confidence}%) meets the {threshold}% bar, so "
+                                      f"go ahead with your decision: {proposal}. List it under "
+                                      "assumptions in your report.")
                         else:
+                            if proposal:
+                                question += (f"\n\nSuggested: {proposal} ({confidence}% sure"
+                                             + (f"; it decides by itself from {threshold}%)."
+                                                if threshold <= 100 else ")."))
                             rq: queue.Queue = queue.Queue()
                             self._waiting[task["id"]] = rq
                             task["status"] = "waiting"
@@ -1166,6 +1318,7 @@ class AgentManager:
                             self._save(task)
                             self._emit("resumed", task)
                             result = f"User replied: {answer}"
+                            add(task, "progress", text=f"You replied: {answer}"[:500])
                     elif name == "write_document" and "write_files" in agent["skills"]:
                         result = self._write_document(task, agent, notes, args, add)
                     elif name in {t["function"]["name"] for t in tools} and name in self.tools_impl:
@@ -1366,13 +1519,13 @@ def assistant_tools_schema() -> list:
            "List saved workflows and what each one does."),
         fn("save_workflow",
            "Create a new workflow or update an existing one. "
-           "A workflow is a named sequence of task instructions run in order. "
-           "Omit 'id' to create; supply the existing id to update.",
+           "A workflow is a named sequence of agents run in order, each building on the "
+           "earlier ones' work. Omit 'id' to create; supply the existing id to update.",
            {"id":          {**S, "description": "Leave blank when creating"},
             "name":        {**S, "description": "Short name, e.g. 'Morning briefing'"},
             "description": {**S, "description": "What this workflow does"},
             "steps":       {"type": "array", "items": S,
-                            "description": "Ordered task instructions, one string per step"}},
+                            "description": "Agent ids in the order they run (see list_agents)"}},
            ["name", "steps"]),
         fn("delete_workflow",
            "Permanently delete a saved workflow.",
@@ -1486,6 +1639,9 @@ def assistant_tools_impl(manager: AgentManager, allowed=None) -> dict:
                          f"[{len(w.get('steps', []))} steps]" for w in wfs)
 
     def save_workflow_tool(name: str, steps: list, id: str = "", description: str = ""):
+        if id:  # keep each step's settings when the assistant re-saves the same agents
+            old = {s["agent"]: s for w in list_workflows() if w["id"] == id for s in w["steps"]}
+            steps = [old.get(s, s) if isinstance(s, str) else s for s in steps]
         try:
             w = save_workflow({"id": id, "name": name, "description": description, "steps": steps})
             action = "Updated" if id else "Created"

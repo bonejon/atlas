@@ -117,6 +117,7 @@ const TOOL_NAMES = {
   list_files: "Listed files", search_files: "Searched files", read_file: "Read a file", write_file: "Wrote a file",
   make_folder: "Made a folder", move_file: "Moved a file", open_file: "Opened a file", list_agents: "Listed agents",
   start_agent_task: "Started a background task", start_team_task: "Started the team", agent_task_status: "Checked background work",
+  run_command: "Ran a command", run_tests: "Ran the tests",
   cancel_agent_task: "Stopped a background task", pause_agent_task: "Paused a background task", resume_agent_task: "Resumed a background task",
 };
 const TOOL_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
@@ -753,7 +754,7 @@ const ago = (iso) => {
 };
 async function loadAgents() {
   const [a, t, w] = await Promise.all([fetch("/api/agents").then((r) => r.json()), fetch("/api/tasks").then((r) => r.json()), fetch("/api/workflows").then((r) => r.json()).catch(() => ({ workflows: [] }))]);
-  A.agents = a.agents; A.skills = a.skills; A.team = a.team || []; A.tasks = t.tasks || []; A.workflows = w.workflows || []; updateAgentCount(); renderMission();
+  A.agents = a.agents; A.skills = a.skills; A.team = a.team || []; A.tasks = t.tasks || []; A.workflows = w.workflows || []; A.decideDefault = a.decide_default; updateAgentCount(); renderMission();
 }
 function updateAgentCount() {
   const n = A.tasks.filter((t) => t.status === "running" || t.status === "queued").length;
@@ -834,7 +835,7 @@ function renderAgents() {
       body.innerHTML = `<div class="femp">No workflows yet. Create one to define a strict agent sequence for a team run.</div>`;
     } else {
       for (const wf of A.workflows) {
-        const names = (wf.steps || []).map((s) => (A.agents.find((a) => a.id === s) || {}).name || s);
+        const wsteps = (wf.steps || []).map(wfStep), names = wsteps.map((s, i) => wfAgentName(s.agent) + (wfBackTargets(wsteps, i).length ? " ↩" : ""));
         const el = document.createElement("div"); el.className = "wfcard";
         el.innerHTML = `<div class="wfhead"><b>${esc(wf.name)}</b><div style="display:flex;gap:6px">
             <button class="btn wf-start-btn">Start</button><button class="btn wf-edit-btn">Edit</button></div></div>
@@ -871,6 +872,7 @@ function renderTaskDetail() {
     const when = `<span class="when">${(s.t || "").slice(11, 16)}</span>`;
     if (s.type === "tool") return `<div class="st tl">${when}${esc(TOOL_NAMES[s.name] || s.name)} ${esc(s.args)}\n→ ${esc(s.text)}</div>`;
     if (s.type === "progress") return `<div class="st progress">${when}✎ ${esc(s.text)}</div>`;
+    if (s.type === "decision") return `<div class="st progress">${when}✓ ${esc(s.text)}</div>`;
     if (s.type === "plan") return `<div class="st progress">${when}📋 Plan\n${esc(s.text)}</div>`;
     return `<div class="st thought">${when}${esc(s.text)}</div>`;
   }).join("");
@@ -908,7 +910,7 @@ function renderAgentForm() {
       <span>Think before each step<small>Slower but more careful. Useful for tricky tasks.</small></span></label></div>
     <div class="field"><label>Model</label><select id="afModel"></select>
       <small style="display:block;color:var(--muted);font-size:12px;margin-top:4px">Which AI this agent uses. Add cloud models in Settings → Models.</small></div>
-    <div class="field"><label>Maximum steps</label><input id="afSteps" type="number" min="5" max="150" style="width:120px"></div>
+    <div class="field"><label>Maximum steps</label><input id="afSteps" type="number" min="5" max="500" style="width:120px"></div>
   </div>`;
   fillModelSelect($("afModel"), a.model || "", "agent-default");
   $("afName").value = a.name; $("afRole").value = a.role; $("afPers").value = a.personality; $("afInstr").value = a.instructions;
@@ -935,47 +937,123 @@ $("tabTasks").onclick = () => { A.tab = "tasks"; A.view = null; renderAgents(); 
 $("tabAgents").onclick = () => { A.tab = "agents"; A.view = null; renderAgents(); };
 $("tabWorkflows").onclick = () => { A.tab = "workflows"; A.view = null; renderAgents(); };
 
+// A workflow step: { agent, confidence (null = default, 101 = always ask), send_back (null = any earlier step) }
+function wfStep(s) { return typeof s === "string" ? { agent: s, confidence: null, send_back: null } : { confidence: null, send_back: null, ...s }; }
+function wfAgentName(id) { return (A.agents.find((a) => a.id === id) || {}).name || id; }
+const WF_CONF = [[null, "Default"], [0, "Never ask"], [60, "60%"], [70, "70%"], [80, "80%"], [90, "90%"], [95, "95%"], [101, "Always ask"]];
+function wfConfLabel(c) {
+  if (c === null || c === undefined) return `Default (${A.decideDefault ?? 80}%)`;
+  return c >= 101 ? "Always asks" : c <= 0 ? "Never asks" : `Decides at ${c}%+`;
+}
+// Steps it can send work back to: indexes of the first earlier step of each allowed agent.
+function wfBackTargets(steps, i) {
+  const seen = new Map();
+  steps.slice(0, i).forEach((s, k) => { if (!seen.has(s.agent)) seen.set(s.agent, k); });
+  const allowed = steps[i].send_back;
+  return [...seen].filter(([id]) => allowed === null || allowed.includes(id)).map(([, k]) => k);
+}
+
 function renderWorkflowForm() {
   const wf = A.view.workflow, body = $("abody"), isNew = !wf.id;
-  const steps = [...(wf.steps || [])];
-  let dragSrc = null;
+  const steps = (wf.steps || []).map(wfStep);
+  let open = A.view.open ?? null;   // index of the step whose settings are shown
   body.innerHTML = `<div class="aform">
     <div class="field"><label>Name</label><input id="wfName" maxlength="60" placeholder="e.g. Product Development" value="${esc(wf.name || "")}"></div>
     <div class="field"><label>Description <small style="font-weight:400;color:var(--muted)">(optional)</small></label>
       <input id="wfDesc" maxlength="300" placeholder="What this workflow does" value="${esc(wf.description || "")}"></div>
-    <div class="field"><label>Steps (in order)</label>
-      <div id="wfSteps" class="wf-step-list"></div>
+    <div class="field"><label>Flow</label>
+      <div id="wfTree" class="wft"></div>
       <div class="wf-add-row">
         <select id="wfAddSel"><option value="">Add a step…</option>${A.agents.map((a) => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join("")}</select>
         <button class="btn" id="wfAddBtn">Add</button></div></div></div>`;
-  function renderSteps() {
-    const list = $("wfSteps"); list.innerHTML = "";
-    if (!steps.length) { list.innerHTML = `<div class="femp" style="padding:8px 0;font-size:var(--t-sm)">No steps yet — add agents below.</div>`; return; }
-    steps.forEach((sid, i) => {
-      const ag = A.agents.find((a) => a.id === sid);
-      const row = document.createElement("div"); row.className = "wf-step-row"; row.draggable = true; row.dataset.idx = i;
-      row.innerHTML = `<span class="wf-drag">⠿</span>
-        <span class="ad" style="background:${hueOf(sid)};width:9px;height:9px;border-radius:50%;flex:none"></span>
-        <span class="wf-step-name">${esc(ag?.name || sid)}</span>
-        <span class="wf-step-role">${esc(ag?.role || "")}</span>
-        <div class="wf-step-btns">
-          <button class="btn wf-up"${i === 0 ? " disabled" : ""}>↑</button>
-          <button class="btn wf-dn"${i === steps.length - 1 ? " disabled" : ""}>↓</button>
-          <button class="btn wf-rm">✕</button></div>`;
-      row.querySelector(".wf-up").onclick = () => { [steps[i-1], steps[i]] = [steps[i], steps[i-1]]; renderSteps(); };
-      row.querySelector(".wf-dn").onclick = () => { [steps[i], steps[i+1]] = [steps[i+1], steps[i]]; renderSteps(); };
-      row.querySelector(".wf-rm").onclick = () => { steps.splice(i, 1); renderSteps(); };
-      row.addEventListener("dragstart", (e) => { dragSrc = i; row.classList.add("dragging"); e.dataTransfer.effectAllowed = "move"; });
-      row.addEventListener("dragend", () => { row.classList.remove("dragging"); list.querySelectorAll(".wf-step-row").forEach((r) => r.classList.remove("over")); });
-      row.addEventListener("dragover", (e) => { e.preventDefault(); e.dataTransfer.dropEffect = "move"; row.classList.add("over"); });
-      row.addEventListener("dragleave", () => row.classList.remove("over"));
-      row.addEventListener("drop", (e) => { e.preventDefault(); row.classList.remove("over"); if (dragSrc !== null && dragSrc !== i) { const [item] = steps.splice(dragSrc, 1); steps.splice(i, 0, item); renderSteps(); } });
-      list.appendChild(row);
+
+  function renderTree() {
+    const tree = $("wfTree");
+    const lanes = steps.map((_, i) => wfBackTargets(steps, i).length > 0);
+    const laneCount = lanes.filter(Boolean).length;
+    tree.style.setProperty("--lanes", laneCount);
+    tree.innerHTML = `<div class="wft-end">Brief</div>` + (steps.length ? "" :
+      `<div class="femp" style="padding:10px 0;font-size:var(--t-sm)">No steps yet — add agents below.</div>`);
+    steps.forEach((s, i) => {
+      const ag = A.agents.find((a) => a.id === s.agent);
+      const back = wfBackTargets(steps, i);
+      const earlier = [...new Set(steps.slice(0, i).map((x) => x.agent))];
+      const node = document.createElement("div");
+      node.className = "wfn" + (open === i ? " open" : ""); node.dataset.idx = i;
+      node.innerHTML = `
+        <div class="wfn-head">
+          <span class="wfn-num" style="background:${hueOf(s.agent)}">${i + 1}</span>
+          <div class="wfn-main"><div class="wfn-name">${esc(ag?.name || s.agent)}${ag ? "" : ` <span class="wfn-warn">missing agent</span>`}</div>
+            <div class="wfn-chips"><span class="wfc${s.confidence === null ? "" : " set"}">${esc(wfConfLabel(s.confidence))}</span>
+              ${back.length ? `<span class="wfc back">↩ ${esc(back.map((k) => wfAgentName(steps[k].agent)).join(", "))}</span>` : ""}</div></div>
+          <div class="wf-step-btns">
+            <button class="btn wf-up" title="Move up"${i === 0 ? " disabled" : ""}>↑</button>
+            <button class="btn wf-dn" title="Move down"${i === steps.length - 1 ? " disabled" : ""}>↓</button>
+            <button class="btn wf-rm" title="Remove">✕</button></div></div>
+        ${open === i ? `<div class="wfn-edit">
+          <label>Agent<select class="wfe-agent">${A.agents.map((a) => `<option value="${esc(a.id)}"${a.id === s.agent ? " selected" : ""}>${esc(a.name)}</option>`).join("")}</select></label>
+          <label>Decides by itself when at least
+            <select class="wfe-conf">${WF_CONF.map(([v, l]) => `<option value="${v ?? ""}"${(s.confidence ?? null) === v ? " selected" : ""}>${esc(v === null ? `Default (${A.decideDefault ?? 80}%)` : l)}</option>`).join("")}</select>
+            <small>sure; below that it notifies you and waits.</small></label>
+          <div class="wfe-back"><span>Can send work back to</span>${earlier.length ? earlier.map((id) =>
+            `<label class="tick"><input type="checkbox" value="${esc(id)}"${s.send_back === null || s.send_back.includes(id) ? " checked" : ""}> ${esc(wfAgentName(id))}</label>`).join("")
+            : `<small>Nothing: it's the first step.</small>`}</div></div>` : ""}`;
+      node.querySelector(".wfn-head").onclick = (e) => { if (e.target.closest("button")) return; open = open === i ? null : i; renderTree(); };
+      const move = (to) => { [steps[i], steps[to]] = [steps[to], steps[i]]; if (open === i) open = to; else if (open === to) open = i; renderTree(); };
+      node.querySelector(".wf-up").onclick = () => move(i - 1);
+      node.querySelector(".wf-dn").onclick = () => move(i + 1);
+      node.querySelector(".wf-rm").onclick = () => { steps.splice(i, 1); open = null; renderTree(); };
+      if (open === i) {
+        node.querySelector(".wfe-agent").onchange = (e) => { s.agent = e.target.value; renderTree(); };
+        node.querySelector(".wfe-conf").onchange = (e) => { s.confidence = e.target.value === "" ? null : Number(e.target.value); renderTree(); };
+        node.querySelectorAll(".wfe-back input").forEach((cb) => cb.onchange = () => {
+          const ticked = [...node.querySelectorAll(".wfe-back input:checked")].map((x) => x.value);
+          s.send_back = ticked.length === earlier.length ? null : ticked; renderTree();
+        });
+      }
+      tree.appendChild(node);
     });
+    if (steps.length) tree.insertAdjacentHTML("beforeend", `<div class="wft-end">Done</div>`);
+    requestAnimationFrame(() => drawBranches(tree, lanes));
   }
-  renderSteps();
-  $("wfAddSel").onchange = () => { const v = $("wfAddSel").value; if (!v) return; steps.push(v); $("wfAddSel").value = ""; renderSteps(); };
-  $("wfAddBtn").onclick = () => { const v = $("wfAddSel").value; if (!v) return; steps.push(v); $("wfAddSel").value = ""; renderSteps(); };
+
+  // Send-back branches: one lane per step that can send work back, drawn to the right of the
+  // nodes, with an arrow into each step it can return work to.
+  function drawBranches(tree, lanes) {
+    tree.querySelector("svg")?.remove();
+    const nodes = [...tree.querySelectorAll(".wfn")];
+    if (!nodes.length || !lanes.some(Boolean)) return;
+    const W = tree.clientWidth, H = tree.scrollHeight, LANE = 12;
+    const right = nodes[0].offsetLeft + nodes[0].offsetWidth;
+    const mid = (n) => n.offsetTop + Math.min(n.offsetHeight, 52) / 2;
+    const ns = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("class", "wft-branches"); svg.setAttribute("width", W); svg.setAttribute("height", H);
+    svg.innerHTML = `<defs><marker id="wfArrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 8 4 0 8z" fill="currentColor"/></marker></defs>`;
+    let lane = 0;
+    steps.forEach((_, i) => {
+      if (!lanes[i]) return;
+      const x = right + 10 + LANE * lane++, from = mid(nodes[i]);
+      const g = document.createElementNS(ns, "g");
+      g.setAttribute("class", "br" + (open === i ? " hot" : ""));
+      g.style.color = hueOf(steps[i].agent);
+      const targets = wfBackTargets(steps, i);
+      const top = Math.min(...targets.map((k) => mid(nodes[k])));
+      let d = `M${right} ${from} H${x} V${top}`;
+      g.innerHTML = `<title>${esc(wfAgentName(steps[i].agent))} can send work back (up to 2× each)</title><path d="${d}" fill="none"/>`;
+      for (const k of targets) {
+        const p = document.createElementNS(ns, "path");
+        p.setAttribute("d", `M${x} ${mid(nodes[k])} H${right + 2}`); p.setAttribute("fill", "none");
+        p.setAttribute("marker-end", "url(#wfArrow)"); g.appendChild(p);
+      }
+      svg.appendChild(g);
+    });
+    tree.appendChild(svg);
+  }
+
+  renderTree();
+  const addStep = () => { const v = $("wfAddSel").value; if (!v) return; steps.push(wfStep(v)); $("wfAddSel").value = ""; open = steps.length - 1; renderTree(); };
+  $("wfAddSel").onchange = addStep; $("wfAddBtn").onclick = addStep;
   const btns = [["Back", () => { A.view = null; renderAgents(); }]];
   if (!isNew) btns.push(["Delete", async () => {
     if (!confirm(`Delete "${wf.name}"?`)) return;
@@ -987,12 +1065,12 @@ function renderWorkflowForm() {
     const r = await post("/api/workflows/save", { workflow: { id: wf.id || "", name, description: $("wfDesc").value.trim(), steps } });
     if (!r.ok) return; A.view = null; await loadAgents(); renderAgents();
   }, true]);
-  setFoot("Drag steps to reorder, or use ↑ ↓.", btns);
+  setFoot("Click a step to set its confidence and where it can send work back. ↩ lines show those branches.", btns);
 }
 
 function renderWorkflowStart() {
   const wf = A.view.workflow, body = $("abody");
-  const names = (wf.steps || []).map((s) => (A.agents.find((a) => a.id === s) || {}).name || s);
+  const wsteps = (wf.steps || []).map(wfStep), names = wsteps.map((s, i) => wfAgentName(s.agent) + (wfBackTargets(wsteps, i).length ? " ↩" : ""));
   body.innerHTML = `<div class="aform">
     <div style="margin-bottom:4px"><b style="font-size:var(--t-base)">${esc(wf.name)}</b></div>
     ${wf.description ? `<div style="color:var(--muted);font-size:var(--t-sm);margin-bottom:8px">${esc(wf.description)}</div>` : ""}

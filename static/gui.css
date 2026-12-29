@@ -574,6 +574,42 @@
   .wf-step-btns { display: flex; gap: 4px; flex: none; }
   .wf-step-btns .btn { min-height: 28px; padding: 2px 8px; font-size: var(--t-xs); }
   .wf-add-row { display: flex; gap: 8px; margin-top: 4px; }
+  /* workflow tree: steps top to bottom, send-back branches drawn on the right */
+  .wft { position: relative; display: flex; flex-direction: column; gap: 14px; margin-bottom: 10px;
+         padding-right: calc(18px + var(--lanes, 0) * 12px); }
+  .wft > .wfn::before, .wft > .wft-end + .wfn::before { content: ""; position: absolute; left: 22px; top: -15px; height: 14px;
+         border-left: 2px solid color-mix(in srgb, var(--text) 22%, transparent); }
+  .wft > .wfn + .wft-end::before { content: ""; position: absolute; left: 15px; top: -15px; height: 14px;
+         border-left: 2px solid color-mix(in srgb, var(--text) 22%, transparent); }
+  .wft-end { position: relative; align-self: flex-start; margin-left: 6px; padding: 2px 10px; border-radius: 999px;
+             font-size: var(--t-xs); font-weight: 650; letter-spacing: .04em; text-transform: uppercase; color: var(--muted);
+             border: 1px dashed color-mix(in srgb, var(--text) 25%, transparent); }
+  .wfn { position: relative; border-radius: var(--r-sm); border: 1px solid color-mix(in srgb, var(--text) 14%, transparent);
+         background: color-mix(in srgb, var(--deep) 70%, transparent); font-size: var(--t-sm); }
+  .wfn.open { border-color: var(--accent); }
+  .wfn-head { display: flex; align-items: center; gap: 10px; padding: 8px 10px; cursor: pointer; user-select: none; }
+  .wfn-num { flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center;
+             font-size: var(--t-xs); font-weight: 700; color: var(--deep); }
+  .wfn-main { flex: 1; min-width: 0; }
+  .wfn-name { font-weight: 600; }
+  .wfn-warn { color: var(--danger); font-weight: 500; font-size: var(--t-xs); }
+  .wfn-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
+  .wfn-chips .wfc { font-size: var(--t-xs); padding: 0 7px; border-radius: 999px; color: var(--muted);
+                     background: color-mix(in srgb, var(--text) 7%, transparent); }
+  .wfn-chips .wfc.set { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+  .wfn-chips .wfc.back { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .wfn-edit { display: flex; flex-direction: column; gap: 10px; padding: 4px 12px 12px 44px; }
+  .wfn-edit > label { display: flex; flex-direction: column; gap: 4px; margin: 0; font-size: var(--t-xs); color: var(--muted); font-weight: 600; }
+  .wfn-edit select { background: var(--deep); color: var(--text); border: 1px solid color-mix(in srgb, var(--text) 22%, transparent);
+                     border-radius: 8px; padding: 6px 8px; font: var(--t-sm) var(--sans); }
+  .wfn-edit small { font-weight: 400; }
+  .wfe-back { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; font-size: var(--t-xs); }
+  .wfe-back > span { flex-basis: 100%; color: var(--muted); font-weight: 600; }
+  .wfe-back .tick { display: flex; align-items: center; gap: 6px; margin: 0; font-weight: 500; font-size: var(--t-sm); color: var(--text); cursor: pointer; }
+  .wfe-back .tick input { width: auto; margin: 0; accent-color: var(--accent); }
+  .wft-branches { position: absolute; inset: 0; pointer-events: none; overflow: visible; }
+  .wft-branches .br path { stroke: currentColor; stroke-width: 1.6; opacity: .45; }
+  .wft-branches .br.hot path { opacity: 1; stroke-width: 2.2; }
   .wf-add-row select { flex: 1; min-width: 0; background: color-mix(in srgb, var(--deep) 70%, transparent); color: var(--text); border: 1px solid color-mix(in srgb, var(--text) 22%, transparent); border-radius: 10px; padding: 7px 10px; font: var(--t-sm) var(--sans); }
   .wf-add-row .btn { flex: none; }
   /* ---------- phone drawer ---------- */
